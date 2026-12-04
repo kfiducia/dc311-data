@@ -6,9 +6,9 @@ Two halves, so the weekly volume build stays the only writer of agg.json:
   --distill  CSVs -> data/methods.json (committed). Run by methods.yml on the
              homelab k3s runner right after enrich_sources.py. Refuses to write
              if any year's count would shrink (a stale/partial CSV).
-  --splice   data/methods.json -> agg.json method fields + the export CSVs + the
-             embedded DATA in the dashboards. Run by refresh.yml after
-             refresh_submission.py. No methods.json = leave agg.json as-is.
+  --splice   data/methods.json -> agg.json method fields + the export CSVs.
+             Run by refresh.yml after refresh_submission.py. No methods.json =
+             leave agg.json as-is.
   (none)     both, for a local run.
 
 The method aggregation is verbatim from the original aggregator
@@ -174,7 +174,7 @@ def distill():
 
 
 def splice(m):
-    """Write the method fields into agg.json, the export CSVs and the embedded DATA."""
+    """Write the method fields into agg.json and the export CSVs."""
     agg = json.loads((ROOT / "agg.json").read_text())
     for k in ("method_years", "stale_method_years", "methods", "enriched_n",
               "source_counts", "origin_counts", "channel_counts"):
@@ -190,18 +190,6 @@ def splice(m):
     write_csv("export_source_counts.csv", ["source", "count"], agg["source_counts"])
     write_csv("export_origin_counts.csv", ["origin", "count"], agg["origin_counts"])
     write_csv("export_channel_counts.csv", ["channel", "count"], agg["channel_counts"])
-
-    # re-embed DATA blob in dashboard.html (and index.html if it still holds it)
-    blob = "const DATA = " + json.dumps(agg, separators=(",", ":")) + ";"
-    for fn in ("dashboard.html", "index.html"):
-        p = ROOT / fn
-        lines = p.read_text().split("\n")
-        for i, l in enumerate(lines):
-            if l.startswith("const DATA"):
-                lines[i] = blob
-                p.write_text("\n".join(lines))
-                print(f"  updated embedded DATA in {fn}")
-                break
 
     print(f"Spliced: enriched_n={agg['enriched_n']:,}, methods through "
           f"{agg['methods_through']}, method_years={agg['method_years']}")
