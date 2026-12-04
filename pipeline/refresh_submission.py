@@ -17,6 +17,12 @@ Where each year's numbers come from:
     year that was still growing when it was last refreshed gets finished here.
     DCD16: previously only the current year was ever refreshed, which froze 2024
     at its Dec-4 snapshot and 2025 at its Oct-6 snapshot.
+    DCD28: the parse itself is skipped when data/raw/volume_seen.json (a sidecar
+    fingerprint, [source_count, csv_size_bytes] per year) still matches
+    source_counts.json + the checkpoint's current size AND agg.json already holds
+    a complete set for that year (agg_has_year) — same output, written once
+    instead of every run. `--full` / $DC311_FULL_REPARSE forces every year through
+    the full path (e.g. for a before/after timing baseline).
   * hour_local_by_year for those past years — the checkpoints only carry the UTC
     *date*, not the time, so hours can't be derived from them. The seed's hours
     are kept unless they no longer add up to the year's total (>1% off), in which
@@ -31,7 +37,9 @@ Run:  ./.venv/bin/python pipeline/refresh_submission.py
 """
 import csv
 import json
+import os
 import sys
+import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -46,6 +54,13 @@ NY = ZoneInfo("America/New_York")
 # Seeded hour-of-day sums / re-pulled totals may drift this far from the raw
 # checkpoint total before we distrust them (guardrail.VOLUME_TOL uses the same 1%).
 HOURS_TOL = 0.01
+
+# Change-detection sidecar for the past-year skip below: {"<year>": [source_count,
+# csv_size_bytes]} for the fingerprint raw_year(year) was last computed from.
+# Lives in data/raw/ (committed + excluded from the published site, same as the
+# raw checkpoints themselves) but is NOT part of agg.json's published shape.
+SEEN = RAW / "volume_seen.json"
+SOURCE_COUNTS = RAW / "source_counts.json"
 
 
 def fetch_year_records(layer_id, year):
@@ -145,21 +160,78 @@ def set_year(agg, year, total, month_list, ward_list, hours=None):
         agg["hour_local_by_year"][ys] = hours
 
 
+def load_json_safe(p):
+    """{} for a missing or malformed JSON file — the safe fallback that makes a
+    year not-skippable rather than raising."""
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text())
+    except json.JSONDecodeError:
+        return {}
+
+
+def agg_has_year(agg, y):
+    """True if agg.json already carries a complete set of slices for past year y:
+    a by_year total, by_month rows, a by_year_ward entry, and hour_local_by_year
+    summing to the total within HOURS_TOL — i.e. exactly what the full raw_year()
+    path below would (re)write, so skipping it changes nothing."""
+    ys = str(y)
+    total = dict(agg["by_year"]).get(y)
+    if total is None:
+        return False
+    if not any(m.startswith(ys + "-") for m, _ in agg["by_month"]):
+        return False
+    if ys not in agg["by_year_ward"]:
+        return False
+    hours = agg["hour_local_by_year"].get(ys)
+    return bool(hours) and abs(sum(hours) - total) <= HOURS_TOL * total
+
+
+def can_skip(agg, y, p, source_counts, seen):
+    """True if year y's raw checkpoint can be trusted unchanged since the last run
+    that recorded its fingerprint: data/raw/source_counts.json (fetch.py's change
+    token) agrees with the sidecar's [count, size] for y, AND agg.json already
+    holds a complete set for y (see agg_has_year)."""
+    sc = source_counts.get(str(y))
+    if sc is None:
+        return False  # no/garbled source_counts.json, or no entry for y — not skippable
+    if seen.get(str(y)) != [sc, p.stat().st_size]:
+        return False
+    return agg_has_year(agg, y)
+
+
 def main():
+    t0 = time.perf_counter()
+    full_reparse = "--full" in sys.argv[1:] or bool(os.environ.get("DC311_FULL_REPARSE"))
     agg = json.loads((ROOT / "agg.json").read_text())
     layers = A.year_layers()
     year = max(layers)  # current year
 
-    # Past years: recompute from the (complete) raw checkpoints.
+    source_counts = load_json_safe(SOURCE_COUNTS)
+    seen = load_json_safe(SEEN)
+    new_seen = dict(seen)
+    parsed_n = skipped_n = 0
+
+    # Past years: recompute from the (complete) raw checkpoints, unless the
+    # checkpoint's fingerprint (source count + file size) hasn't moved since we
+    # last parsed it and agg.json already holds a complete set for the year.
     for y in sorted(layers):
         if y == year:
+            continue
+        p = RAW / f"_all_{y}.csv"
+        if not full_reparse and p.exists() and can_skip(agg, y, p, source_counts, seen):
+            print(f"  {y}: unchanged (skipped parse)")
+            skipped_n += 1
             continue
         got = raw_year(y)
         if got is None:
             continue
+        parsed_n += 1
         total, month_list, week_list, ward_list, raw_hours = got
         old = dict(agg["by_year"]).get(y)
         hours = raw_hours or agg["hour_local_by_year"].get(str(y))
+        hours_stale = False
         if not hours or abs(sum(hours) - total) > HOURS_TOL * total:
             print(f"  {y}: hour-of-day seed ({sum(hours or []):,}) is stale vs "
                   f"{total:,} — re-pulling from ArcGIS …")
@@ -169,6 +241,7 @@ def main():
                 # rather than fail the run and block every other artifact's deploy.
                 print(f"  WARNING {y}: re-pull returned {pulled:,} rows vs {total:,} "
                       "in the raw checkpoint — keeping previous hours", file=sys.stderr)
+                hours_stale = True  # don't fingerprint: retry the re-pull next run
             else:
                 hours = fresh
         set_year(agg, y, total, month_list, ward_list, hours)
@@ -182,6 +255,15 @@ def main():
         if old != total:
             was = f"{old:,}" if old is not None else "(absent)"
             print(f"  {y}: {was} → {total:,} (from raw checkpoint)")
+        if not hours_stale:
+            sc = source_counts.get(str(y))
+            if sc is not None:
+                new_seen[str(y)] = [sc, p.stat().st_size]
+
+    if new_seen != seen:
+        SEEN.write_text(json.dumps(new_seen, indent=2, sort_keys=True))
+    elapsed = time.perf_counter() - t0
+    print(f"Past years: {parsed_n} parsed, {skipped_n} skipped; elapsed {elapsed:.1f}s")
 
     print(f"Refreshing submission dashboard for {year} …")
     # fetch.py has normally just pulled this year into its raw checkpoint (CI runs it
