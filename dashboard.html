@@ -536,8 +536,8 @@ function renderMethods(year){
 
   // KPIs
   const chTotal = sum(M.channel_counts.map(d=>d[1]));
-  const topCh = M.channel_counts[0] || ['—',0];
   const chCountsV = foldChannelCounts(M.channel_counts);
+  const topCh = chCountsV.reduce((a,b)=>b[1]>a[1]?b:a, ['—',0]);
   const shareLabel = CHVIEW==='online' ? 'Online share' : 'Mobile share';
   const shareKey = CHVIEW==='online' ? 'Online (web + app)' : 'Mobile (app + web)';
   const kpis = [
