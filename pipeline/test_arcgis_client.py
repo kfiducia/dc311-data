@@ -57,14 +57,22 @@ class YearLayersTest(unittest.TestCase):
         # add a 0 to by_year and make guardrail treat 2027 as the current year.
         self.assertEqual(max(self.layers(at(2027, 1, 1, 0))), 2026)
 
+    def test_zero_count_outside_january_keeps_the_current_year(self):
+        # A transient 0 mid-year must not demote 2026 to "last year".
+        self.assertEqual(max(self.layers(at(2026, 6, 1), {**FULL, 3: 0})), 2026)
+
     def test_unknown_count_keeps_the_layer(self):
         self.assertEqual(max(self.layers(at(2027, 1, 2), {**FULL, 4: None})), 2027)
 
-    def test_only_the_newest_layer_is_counted(self):
+    def test_only_the_newest_layer_is_counted_and_only_in_january(self):
+        fake = fake_service({**FULL, 4: 150})
+        with mock.patch.object(A, "get", fake):
+            A.year_layers("svc", now=at(2027, 1, 4))
+        self.assertEqual(fake.calls, ["svc", "svc/4/query"])
         fake = fake_service(FULL)
         with mock.patch.object(A, "get", fake):
             A.year_layers("svc", now=at(2026, 12, 7))
-        self.assertEqual(fake.calls, ["svc", "svc/3/query"])
+        self.assertEqual(fake.calls, ["svc"])
 
     def test_non_year_layers_are_ignored(self):
         self.assertNotIn(9, self.layers(at(2026, 6, 1)).values())

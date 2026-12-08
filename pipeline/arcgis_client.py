@@ -39,7 +39,8 @@ def year_layers(service=None, now=None):
     made refresh_submission.py crash on an empty month list and stopped the
     weekly deploy."""
     service = service or C.ARCGIS_SERVICE
-    this_year = (now or datetime.now(timezone.utc)).year
+    now = now or datetime.now(timezone.utc)
+    this_year = now.year
     meta = get(service, {"f": "json"})
     out = {}
     for lyr in meta["layers"]:
@@ -51,8 +52,10 @@ def year_layers(service=None, now=None):
     # In the first hours of January the new year's layer exists but has no rows.
     # Treat it as not started yet: otherwise refresh_submission publishes a 0 for
     # it and fetch.py records it in source_counts.json as the current year.
-    # One returnCountOnly call (~1s), only for the newest year.
-    if len(out) > 1 and layer_count(out[max(out)], service) == 0:
+    # One returnCountOnly call (~1s), only for the newest year, and only in
+    # January: a transient 0 from ArcGIS mid-year must not silently demote the
+    # real current year to "last year" and leave it stale.
+    if now.month == 1 and len(out) > 1 and layer_count(out[max(out)], service) == 0:
         del out[max(out)]
     return out
 
