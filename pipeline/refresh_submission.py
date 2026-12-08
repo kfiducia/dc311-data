@@ -202,8 +202,10 @@ def main():
               "pulling from ArcGIS …")
         recs = fetch_year_records(layers[year], year)
         total, month_list, week_list, ward_list, hours = compute_year(recs, year)
-    print(f"  {year}: {total:,} requests · {len(month_list)} months "
-          f"(latest {month_list[-1][0]}={month_list[-1][1]:,})")
+    # month_list is empty in the first hours of a new year (the layer exists but
+    # has no rows yet); don't crash the whole deploy over a log line.
+    latest = f"latest {month_list[-1][0]}={month_list[-1][1]:,}" if month_list else "no rows yet"
+    print(f"  {year}: {total:,} requests · {len(month_list)} months ({latest})")
 
     set_year(agg, year, total, month_list, ward_list, hours)
     agg[f"month_{year}"] = [list(x) for x in month_list]

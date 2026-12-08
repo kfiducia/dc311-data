@@ -5,6 +5,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 
 import config as C
 
@@ -29,15 +30,22 @@ def get(url, params):
             time.sleep(3 * (attempt + 1))
 
 
-def year_layers(service=None):
-    """Map each year -> layer id by parsing the MapServer's layer list."""
+def year_layers(service=None, now=None):
+    """Map each year -> layer id by parsing the MapServer's layer list.
+
+    Years after the current UTC year are left out. DC publishes next year's
+    (empty) layer weeks before it starts, and every caller treats max(year) as
+    "the current year" -- on 2026-12-07 an empty "All Service Requests - 2027"
+    made refresh_submission.py crash on an empty month list and stopped the
+    weekly deploy."""
     service = service or C.ARCGIS_SERVICE
+    this_year = (now or datetime.now(timezone.utc)).year
     meta = get(service, {"f": "json"})
     out = {}
     for lyr in meta["layers"]:
         name = lyr["name"]  # e.g. "All Service Requests - 2025"
         if name.startswith("All Service Requests - "):
             tail = name.rsplit("-", 1)[-1].strip()
-            if tail.isdigit():
+            if tail.isdigit() and int(tail) <= this_year:
                 out[int(tail)] = lyr["id"]
     return out

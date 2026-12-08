@@ -79,14 +79,19 @@ jobs:
         if: ${{ !inputs.skip_build }}
         run: pip install -r pipeline/requirements.txt
 
-      # Pipeline unit tests (stdlib unittest; no data or network needed). They
-      # cover area_trends.py only, so a failure skips the area-trends build (see
-      # below) instead of stopping the rest of the run.
+      # Shared-client tests (stdlib unittest; no data or network). Every step
+      # depends on arcgis_client's year list, so a failure here stops the run.
+      - name: Shared client tests
+        if: ${{ !inputs.skip_build }}
+        run: python -m unittest discover -s pipeline -p 'test_arcgis_client.py'
+
+      # area_trends.py unit tests (no data or network needed). A failure skips
+      # the area-trends build (see below) instead of stopping the rest of the run.
       - name: Pipeline unit tests
         id: unittests
         if: ${{ !inputs.skip_build }}
         continue-on-error: true
-        run: python -m unittest discover -s pipeline -p 'test_*.py'
+        run: python -m unittest discover -s pipeline -p 'test_area_trends.py'
 
       # Force the current, still-growing year to be re-pulled (fetch.py + smd.py
       # treat an existing per-year checkpoint as final; this matches "_<signal>_"
