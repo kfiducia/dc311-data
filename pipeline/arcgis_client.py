@@ -39,7 +39,8 @@ def year_layers(service=None, now=None):
     made refresh_submission.py crash on an empty month list and stopped the
     weekly deploy."""
     service = service or C.ARCGIS_SERVICE
-    this_year = (now or datetime.now(timezone.utc)).year
+    now = now or datetime.now(timezone.utc)
+    this_year = now.year
     meta = get(service, {"f": "json"})
     out = {}
     for lyr in meta["layers"]:
@@ -48,4 +49,33 @@ def year_layers(service=None, now=None):
             tail = name.rsplit("-", 1)[-1].strip()
             if tail.isdigit() and int(tail) <= this_year:
                 out[int(tail)] = lyr["id"]
+    # In the first hours of January the new year's layer exists but has no rows.
+    # Treat it as not started yet: otherwise refresh_submission publishes a 0 for
+    # it and fetch.py records it in source_counts.json as the current year.
+    # One returnCountOnly call (~1s), only for the newest year, and only in
+    # January: a transient 0 from ArcGIS mid-year must not silently demote the
+    # real current year to "last year" and leave it stale.
+    if now.month == 1 and len(out) > 1 and layer_count(out[max(out)], service) == 0:
+        del out[max(out)]
     return out
+
+
+def layer_count(layer_id, service=None):
+    """Live row count of one layer (returnCountOnly), or None if not reported."""
+    service = service or C.ARCGIS_SERVICE
+    return get(f"{service}/{layer_id}/query",
+               {"where": "1=1", "returnCountOnly": "true", "f": "json"}).get("count")
+
+
+def newest_full_layer(layers, min_rows, service=None):
+    """Layer id of the newest year with at least `min_rows` rows, else the newest.
+
+    For queries that rank or label categories from a single layer: in early
+    January the new year holds a few days of holiday data, so ranking it would
+    pick an unrepresentative radar set (and miss labels for codes not seen yet).
+    Costs one count query per year checked, newest first -- normally one."""
+    for y in sorted(layers, reverse=True):
+        n = layer_count(layers[y], service)
+        if n is None or n >= min_rows:
+            return layers[y]
+    return layers[max(layers)]
