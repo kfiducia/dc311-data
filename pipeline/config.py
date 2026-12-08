@@ -32,6 +32,9 @@ RODENT = {
 
 # How many *additional* data-driven signals (beyond rats) the radar offers.
 RADAR_TOP_N = 4
+# Rows a year layer needs before the radar picks its top categories (and anomaly
+# reads labels) from it alone: ~3 weeks at DC's ~9k requests/week.
+RANKING_MIN_ROWS = 30_000
 
 # Codes never offered as their own radar signal: the ever-present categories
 # (see EXCLUDE_CODES below) plus the ones already spoken for (rats, dead-animal).
@@ -54,8 +57,9 @@ def _slug(code):
 def _latest_layer():
     import arcgis_client as A  # local import: arcgis_client imports config, so this
                                 # would be circular at module load time
-    L = A.year_layers()
-    return L[max(L)]
+    # Newest layer with enough rows to rank/label categories from; in early
+    # January that is still last year's (see arcgis_client.newest_full_layer).
+    return A.newest_full_layer(A.year_layers(), RANKING_MIN_ROWS)
 
 
 def resolve_signals():
