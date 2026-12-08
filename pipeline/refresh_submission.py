@@ -1,7 +1,7 @@
 """Refresh the SUBMISSION dashboard's volume data to today.
 
-The submission dashboard (dashboard.html / index.html) embeds all its data as a
-`const DATA = {...}` blob (== agg.json). This rebuilds the volume slices —
+The submission dashboard (dashboard.html) fetches its data from agg.json at
+runtime. This rebuilds the volume slices —
 by_year / by_month / month_<Y> / week_<Y> / by_year_ward / hour_local_by_year —
 plus bulk_total + generated. The externally sampled *method* data
 (methods/source/origin/channel) is left untouched.
@@ -222,23 +222,6 @@ def main():
         w = csv.writer(fh); w.writerow(["month", "requests"]); w.writerows(agg["by_month"])
     with (ROOT / "export_by_year.csv").open("w", newline="") as fh:
         w = csv.writer(fh); w.writerow(["year", "requests"]); w.writerows(agg["by_year"])
-
-    # splice the fresh DATA blob into the embedded dashboards
-    blob = "const DATA = " + json.dumps(agg, separators=(",", ":")) + ";"
-    for fn in ("dashboard.html", "index.html"):
-        p = ROOT / fn
-        lines = p.read_text().split("\n")
-        hit = False
-        for i, l in enumerate(lines):
-            if l.startswith("const DATA"):
-                lines[i] = blob
-                hit = True
-                break
-        if hit:
-            p.write_text("\n".join(lines))
-            print(f"  updated embedded DATA in {fn}")
-        else:
-            print(f"  NOTE: no `const DATA` line in {fn} (skipped)")
 
     print(f"Done. bulk_total={agg['bulk_total']:,}, generated={agg['generated']}")
 

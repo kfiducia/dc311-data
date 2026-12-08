@@ -60,7 +60,7 @@ artifact — it is not committed to git.** This keeps the repo from growing mega
 of regenerated JSON every month. Two exceptions are committed back to `main` once a
 month (first run of the month, or any manual run): the raw per-year checkpoints in
 `data/raw/` (so later runs only re-pull the current year), and the small
-submission-volume seed: `agg.json`, its embedded copy in `dashboard.html`, and the
+submission-volume seed: `agg.json` (which `dashboard.html` fetches at runtime) and the
 volume CSVs, ~0.5 MB in total (DCD19). Committing the seed stops a year that has
 just ended from being re-pulled from ArcGIS every week. To add or change a radar
 signal, edit `SIGNALS` in `pipeline/config.py`.
@@ -77,7 +77,7 @@ input checkpoints and the small volume seed are (see below):
 ```
 python pipeline/fetch.py              # radar: every resolve_signals() service type + aux -> data/raw/
 python pipeline/build.py              # radar aggregates -> agg/<signal>_alerts.json + signals.json
-python pipeline/refresh_submission.py # submission volume -> agg.json + dashboards (current year live, past years from data/raw/)
+python pipeline/refresh_submission.py # submission volume -> agg.json (dashboards fetch it at runtime) (current year live, past years from data/raw/)
 python pipeline/categories.py         # complaint-category cube -> agg/categories.json
 python pipeline/anomaly.py            # per-ward month-over-baseline board -> agg/anomalies.json
 python pipeline/smd.py                # per-SMD counts + simplified boundaries -> agg/smd*.json
@@ -119,6 +119,11 @@ python -m unittest discover -s pipeline -p 'test_*.py'   # pipeline unit tests
 python pipeline/guardrail.py
 # then serve the repo root: python -m http.server 8000
 ```
+
+**Local preview:** `dashboard.html` fetches `agg.json` at runtime, and the
+`file://` protocol blocks `fetch`. Serve the repo root over HTTP instead —
+`python -m http.server 8000` from the repo root, then open
+`http://localhost:8000/dashboard.html`.
 
 ### Automated (weekly) — submission method/source data
 
