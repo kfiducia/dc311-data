@@ -1,20 +1,20 @@
 source,count
-Agent,545025
-Web,221271
+Agent,547776
+Web,223049
 Mobile,99971
-iOS,84860
+iOS,85999
 Portal,60408
-iOS Browser,53369
+iOS Browser,54969
 API IVR,49211
-Android,21780
-IVR,19963
+Android,22011
+IVR,19964
 SeeClickFix,19916
-Android Browser,10056
+Android Browser,10333
 OUC-Innovations,8070
-AWS Connect - Production,5534
+AWS Connect - Production,5778
 Text-To-311,3258
+snap311,3171
 EOM,2751
-snap311,2740
 DowntownBid,477
 API BID,246
 DPW-Trakster Key,40
