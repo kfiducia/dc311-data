@@ -39,10 +39,16 @@ class YearLayersTest(unittest.TestCase):
         self.assertNotIn(9, self.layers(at(2026, 6, 1)).values())
         self.assertNotIn(10, self.layers(at(2026, 6, 1)).values())
 
-    def test_defaults_to_the_real_clock(self):
-        with mock.patch.object(A, "get", return_value=LAYERS):
+    def test_defaults_to_the_utc_clock(self):
+        # No `now` passed: year_layers must read the UTC clock itself (this is
+        # the path every pipeline step takes).
+        fake = mock.Mock(wraps=datetime)
+        fake.now.return_value = at(2026, 12, 7)
+        with mock.patch.object(A, "get", return_value=LAYERS), \
+             mock.patch.object(A, "datetime", fake):
             got = A.year_layers("svc")
-        self.assertLessEqual(max(got), datetime.now(timezone.utc).year)
+        fake.now.assert_called_once_with(timezone.utc)
+        self.assertEqual(max(got), 2026)
 
 
 if __name__ == "__main__":
