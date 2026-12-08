@@ -26,6 +26,10 @@ Grouping the raw `source` field into channel families:
 | **Desktop web** | 56,409 | **23.2%** | `Web` |
 | **Other** | 2,680 | **1.1%** | `snap311`, `DPW-Trakster Key`, `DowntownBid`, `JPtest`, `API` |
 
+*All figures in this table are from the **2026 sample**, where `iOS`/`Android`/`iOS Browser`/
+`Android Browser` labels are consistent all year. 2024 and 2025 are not directly comparable — see
+"Label eras" below.*
+
 Mobile web + native = 88,705 (36.5%), the coarse "Mobile (app + web)" bucket.
 
 Raw breakdown: Agent 36.8% · Web 23.2% · iOS Browser 20.9% · iOS 9.7% ·
@@ -92,7 +96,22 @@ The headline question from the handoff — *did native-app submissions step-chan
 Pre (W14–W17) mean native share 7.4%; post (W19–W22) 7.3%; difference −0.2 pp. Post
 weekly shares (6.7–7.8%) overlap the pre range (7.0–7.7%), so there is **no step change
 visible at full coverage**. (Weekly SR totals also step up after May 1, when Rodents and Illegal Dumping
-begin appearing in the API; native share is unaffected.)
+begin appearing in the API; native share is unaffected.) All figures above, including the
+W22 7.5% native-app share, are from the **2026 sample, where labels are consistent** — see
+"Label eras" below for why 2024–2025 can't be read the same way.
+
+## Label eras
+
+The `Mobile` source value was retired in fall 2024, so the 2024 Mobile/Desktop split mixes
+`Mobile` labels (Jan–Sep) with Web-only labels (Oct–Dec). From **Oct 2024 to Oct 2025**,
+mobile-browser traffic was reported as plain `Web` — no phone/desktop distinction —
+and `iOS Browser` / `Android Browser` labels only reappear from **Nov 2025**. That makes a
+straight Mobile-vs-Desktop comparison across 2023–2026 misleading: 2025 reads as ~17.9%
+Mobile / ~39.4% Desktop, against ~34.6%/20.7% in 2023 and ~36.7%/23.1% in 2026 — a fake
+swing, not a usage change. The dashboard's default **Online (web + app)** channel view
+merges Mobile and Desktop back into one series that's comparable across all years (≈55–60%
+2023–2026); the Mobile/Desktop split view is still available but hatches the 2024 and 2025
+bars to flag the affected period.
 
 ## Method × service type
 

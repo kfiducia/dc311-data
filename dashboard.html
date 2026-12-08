@@ -152,6 +152,15 @@
     color: var(--muted); font-family: var(--mono);
     font-size: .7rem;
   }
+  .chview-toggle { display: flex; border: 1px solid var(--line); }
+  .chview-btn {
+    font-family: var(--mono); font-size: .68rem; font-weight: 600;
+    letter-spacing: .06em; text-transform: uppercase;
+    color: var(--ink-2); background: var(--cream-2);
+    border: none; padding: .35rem .65rem; cursor: pointer;
+  }
+  .chview-btn + .chview-btn { border-left: 1px solid var(--line); }
+  .chview-btn.active { background: var(--accent); color: var(--cream); }
   /* header split: title block left, app callout top-right */
   .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 2rem; }
   .page-head-main { min-width: 0; }
@@ -366,6 +375,11 @@
         <div class="yearbar">
           <span class="l">Method data — year</span>
           <select id="yearsel"></select>
+          <span class="l" style="margin-left:.5rem">Channel view</span>
+          <div class="chview-toggle" role="group" aria-label="Channel view">
+            <button type="button" id="chview-online" class="chview-btn active">Online</button>
+            <button type="button" id="chview-split" class="chview-btn">Mobile / Desktop split</button>
+          </div>
           <span class="hint" id="yearhint"></span>
         </div>
       </div>
@@ -420,6 +434,7 @@
     <div class="card"><h2>Origin (system of record)</h2><p><code>origin</code> field</p><div class="wrap-canvas"><canvas id="origin"></canvas></div></div>
     <div class="card"><h2>Channel mix over time (weekly)</h2><p>Selected year. Weekly share by channel. <b>Hatched bars = weeks with insufficient samples (n&lt;120)</b></p><div class="wrap-canvas"><canvas id="mixweek"></canvas></div></div>
     <div class="card wide"><h2>Submission rate — volume by year</h2><p id="byyear-note">All requests, full bulk dataset</p><div class="wrap-canvas"><canvas id="byyear"></canvas></div></div>
+    <div class="card wide"><h2>Channel mix by year</h2><p>100%-stacked channel share, all years with an enriched sample. <b>Online view</b> (default) merges mobile + desktop web into one comparable series. In <b>split view</b>, the 2024–2025 Mobile/Desktop bars are hatched — see the note below the chart.</p><div class="wrap-canvas"><canvas id="chyear"></canvas></div><p class="hint" id="chyear-caption">Hatching marks a bar where the Mobile/Desktop split isn't trustworthy: phone-browser traffic was labelled "Web" from Oct 2024 to Oct 2025, so the split year-over-year swing there is a labelling artifact, not a usage change. Switch to Online view for a clean trend.</p></div>
     <div class="card wide"><h2 id="monthcur-title">Submission rate — monthly volume</h2><p>Requests created per month this year</p><div class="wrap-canvas"><canvas id="monthcur"></canvas></div></div>
     <div class="card"><h2>Method by service type</h2><p>Source mix for the top service categories (selected year). <b>Only types DC's API serves</b>: parking enforcement, DMV, info calls, yard waste, snow programs and dozens of other types are <b>missing from this data, not low</b>; rodents &amp; illegal dumping appear only from May 2026</p><div class="wrap-canvas"><canvas id="bysvc"></canvas></div></div>
     <div class="card"><h2>Time of day</h2><p>When requests come in — <b>DC local time</b>. Grey envelope = all requests (exact, from bulk); channel lines shown for cleanly-sampled years</p><div class="wrap-canvas"><canvas id="byhour"></canvas></div></div>
@@ -466,6 +481,43 @@ const chOf = s => {
   return 'Other';
 };
 
+// ---- DCD18: Online (web + app) super-channel + Mobile/Desktop split toggle ----
+// 2025 (and, Oct–Dec, 2024) showed a fake Mobile/Desktop swing: phone-browser
+// traffic was labelled "Web" from Oct 2024 to Oct 2025, so the split isn't
+// comparable across those years. "Online" merges them back into one series
+// that IS comparable; "split" keeps the raw Mobile/Desktop breakdown, hatched
+// in the affected years so the artifact reads as deliberate, not a glitch.
+let CHVIEW = 'online'; // 'online' | 'split' — online is the default on first load
+chMap['Online (web + app)'] = C.mobileweb || PALETTE[1];
+const ERA_YEARS = ['2024','2025'];
+const chOfV = s => {
+  const c = chOf(s);
+  return CHVIEW === 'online' && (c === 'Mobile (app + web)' || c === 'Desktop web') ? 'Online (web + app)' : c;
+};
+const chCatsV = () => CHVIEW === 'online'
+  ? ['Phone / Call center','Online (web + app)','Other']
+  : chCats;
+// M.channel_counts / methods[y].channel_counts already use chOf-style coarse
+// names (not raw source strings) — fold those into the online view here.
+function foldChannelCounts(counts){
+  if(CHVIEW !== 'online') return counts || [];
+  const out = {};
+  (counts||[]).forEach(([name,n])=>{
+    const key = (name==='Mobile (app + web)'||name==='Desktop web') ? 'Online (web + app)' : name;
+    out[key] = (out[key]||0) + n;
+  });
+  return Object.entries(out);
+}
+// diagonal-stripe pattern over a base color — same stripe style as the
+// "insufficient samples" hatch below, used to mark label-era-affected bars
+function hatchOf(color){
+  const cv=document.createElement('canvas'); cv.width=cv.height=8;
+  const x=cv.getContext('2d'); x.fillStyle=color; x.fillRect(0,0,8,8);
+  x.strokeStyle=cssv('--cream-2'); x.lineWidth=1.4;
+  [[-2,2,2,-2],[0,8,8,0],[6,10,10,6]].forEach(s=>{x.beginPath();x.moveTo(s[0],s[1]);x.lineTo(s[2],s[3]);x.stroke();});
+  return x.createPattern(cv,'repeat');
+}
+
 document.getElementById('sub').textContent =
   `Generated ${DATA.generated.slice(0,16).replace('T',' ')} UTC · ${DATA.bulk_total.toLocaleString()} bulk requests (volume) · method % from per-id source-enriched samples`;
 
@@ -484,26 +536,39 @@ function renderMethods(year){
 
   // KPIs
   const chTotal = sum(M.channel_counts.map(d=>d[1]));
-  const topCh = M.channel_counts[0] || ['—',0];
+  const chCountsV = foldChannelCounts(M.channel_counts);
+  const topCh = chCountsV.reduce((a,b)=>b[1]>a[1]?b:a, ['—',0]);
+  const shareLabel = CHVIEW==='online' ? 'Online share' : 'Mobile share';
+  const shareKey = CHVIEW==='online' ? 'Online (web + app)' : 'Mobile (app + web)';
   const kpis = [
     ['Bulk requests (all yrs)', DATA.bulk_total.toLocaleString()],
     [`Enriched samples (${year==='all'?'all':year})`, M.enriched_n.toLocaleString()],
     ['Top channel', `${topCh[0]} (${pct(topCh[1],chTotal)})`],
-    ['Mobile share', pct((M.channel_counts.find(d=>d[0]==='Mobile (app + web)')||[0,0])[1], chTotal)],
+    [shareLabel, pct((chCountsV.find(d=>d[0]===shareKey)||[0,0])[1], chTotal)],
   ];
   document.getElementById('kpis').innerHTML = kpis.map(k=>
     `<div class="kpi"><div class="n">${k[1]}</div><div class="l">${k[0]}</div></div>`).join('');
   const stale = (DATA.stale_method_years||[]).includes(year);
+  const isEraYear = CHVIEW==='split' && ERA_YEARS.includes(String(year));
+  const eraNote = isEraYear
+    ? ' · ⚠ Mobile/Desktop split not comparable: phone-browser traffic labelled "Web" Oct 2024 – Oct 2025'
+    : (CHVIEW==='split' && year==='all'
+      ? ' · note: includes the Oct 2024 – Oct 2025 label-change era (see footnote)'
+      : '');
   document.getElementById('yearhint').textContent =
     `n=${M.enriched_n.toLocaleString()} samples` +
     (stale ? ' · ⚠ prior (evening-biased) data — unbiased re-capture in progress'
-           : (M.enriched_n<400?' — small, read with caution':''));
+           : (M.enriched_n<400?' — small, read with caution':'')) +
+    eraNote;
 
   // channel donut
   METHOD_CHARTS.push(new Chart(document.getElementById('channel'), { type:'doughnut',
-    data:{ labels:M.channel_counts.map(d=>d[0]),
-      datasets:[{ data:M.channel_counts.map(d=>d[1]),
-        backgroundColor:M.channel_counts.map(d=>chMap[d[0]]||C.other), borderWidth:0 }]},
+    data:{ labels:chCountsV.map(d=>d[0]),
+      datasets:[{ data:chCountsV.map(d=>d[1]),
+        backgroundColor:chCountsV.map(d=>{
+          const base = chMap[d[0]]||C.other;
+          return (isEraYear && (d[0]==='Mobile (app + web)'||d[0]==='Desktop web')) ? hatchOf(base) : base;
+        }), borderWidth:0 }]},
     options:{ maintainAspectRatio:false, plugins:{ legend:{position:'right'},
       tooltip:{callbacks:{label:c=>`${c.label}: ${c.raw} (${pct(c.raw,chTotal)})`}}}}}));
 
@@ -529,12 +594,13 @@ function renderMethods(year){
   const weeks = Object.keys(M.source_by_week).sort();
   const wkN = weeks.map(w=>sum(Object.values(M.source_by_week[w])));
   const low = wkN.map(n=>n<MIN_N);
-  const wkData = {}; chCats.forEach(c=>wkData[c]=[]);
+  const catsV = chCatsV();
+  const wkData = {}; catsV.forEach(c=>wkData[c]=[]);
   weeks.forEach((w,i)=>{
-    const agg={}; chCats.forEach(c=>agg[c]=0);
-    Object.entries(M.source_by_week[w]).forEach(([s,n])=>agg[chOf(s)]+=n);
+    const agg={}; catsV.forEach(c=>agg[c]=0);
+    Object.entries(M.source_by_week[w]).forEach(([s,n])=>agg[chOfV(s)]+=n);
     const t=sum(Object.values(agg))||1;
-    chCats.forEach(c=>wkData[c].push(low[i]?0:100*agg[c]/t));
+    catsV.forEach(c=>wkData[c].push(low[i]?0:100*agg[c]/t));
   });
   // diagonal-stripe pattern for the "insufficient data" block
   const hatch=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.height=8;
@@ -542,7 +608,9 @@ function renderMethods(year){
     x.strokeStyle=MUTED; x.lineWidth=1.4;
     [[-2,2,2,-2],[0,8,8,0],[6,10,10,6]].forEach(s=>{x.beginPath();x.moveTo(s[0],s[1]);x.lineTo(s[2],s[3]);x.stroke();});
     return x.createPattern(cv,'repeat'); })();
-  const datasets = chCats.map(c=>({label:c,data:wkData[c],backgroundColor:chMap[c],stack:'s'}));
+  const datasets = catsV.map(c=>({label:c,data:wkData[c],
+    backgroundColor: (isEraYear && (c==='Mobile (app + web)'||c==='Desktop web')) ? hatchOf(chMap[c]) : chMap[c],
+    stack:'s'}));
   datasets.push({label:`Insufficient samples (n<${MIN_N})`,
     data:low.map(b=>b?100:0), backgroundColor:hatch, borderColor:MUTED, borderWidth:1, stack:'s'});
   // on-bar label for the excluded weeks
@@ -593,11 +661,11 @@ function renderMethods(year){
   let showLegend=false;
   if(M.intraday_unbiased){
     showLegend=true;
-    const chHour={}; chCats.forEach(c=>chHour[c]=Array(24).fill(0));
+    const chHour={}; catsV.forEach(c=>chHour[c]=Array(24).fill(0));
     Object.entries(M.source_by_hour_local||{}).forEach(([s,hc])=>{
-      const c=chOf(s); Object.entries(hc).forEach(([h,n])=>chHour[c][+h]+=n);
+      const c=chOfV(s); Object.entries(hc).forEach(([h,n])=>chHour[c][+h]+=n);
     });
-    chCats.forEach(c=>{ const t=sum(chHour[c]); if(t<50) return;
+    catsV.forEach(c=>{ const t=sum(chHour[c]); if(t<50) return;
       hourDatasets.push({ label:c, data:chHour[c].map(n=>100*n/t), borderColor:chMap[c],
         backgroundColor:'transparent', fill:false, tension:.35, pointRadius:0, borderWidth:1.75 });
     });
@@ -612,7 +680,57 @@ function renderMethods(year){
         y:{grid:{color:LINE},ticks:{callback:v=>v+'%'}}}}}));
 }
 sel.addEventListener('change', e=>renderMethods(e.target.value));
+
+// ---- channel mix by year (all years, independent of the yearsel; CHVIEW-aware) ----
+// Kept out of METHOD_CHARTS on purpose: that array is cleared on every year
+// change, and this chart doesn't depend on the selected year.
+let CHYEAR_CHART = null;
+function renderChMixYear(){
+  if(CHYEAR_CHART){ CHYEAR_CHART.destroy(); CHYEAR_CHART=null; }
+  const MIN_N = 120;
+  const catsV = chCatsV();
+  const years = DATA.method_years.filter(y=>{
+    const M = DATA.methods[y] || {};
+    return (M.enriched_n||0) >= MIN_N;
+  });
+  const yearData = {}; catsV.forEach(c=>yearData[c]=[]);
+  years.forEach(y=>{
+    const M = DATA.methods[y] || {};
+    const folded = foldChannelCounts(M.channel_counts || []);
+    const map = {}; folded.forEach(([k,v])=>map[k]=v);
+    const t = sum(Object.values(map)) || 1;
+    catsV.forEach(c=>yearData[c].push(100*(map[c]||0)/t));
+  });
+  const datasets = catsV.map(c=>{
+    const isSplitChannel = CHVIEW==='split' && (c==='Mobile (app + web)'||c==='Desktop web');
+    const bg = isSplitChannel
+      ? years.map(y=> ERA_YEARS.includes(String(y)) ? hatchOf(chMap[c]) : chMap[c])
+      : chMap[c];
+    return { label:c, data:yearData[c], backgroundColor:bg, stack:'s' };
+  });
+  CHYEAR_CHART = new Chart(document.getElementById('chyear'), { type:'bar',
+    data:{ labels:years, datasets },
+    options:{ maintainAspectRatio:false, plugins:{legend:{position:'top'},
+      tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${c.raw.toFixed(0)}%`}}},
+      scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,max:100,ticks:{callback:v=>v+'%'}}}}});
+}
+
+// ---- channel view toggle: Online (default) vs Mobile/Desktop split ----
+const chviewOnlineBtn = document.getElementById('chview-online');
+const chviewSplitBtn = document.getElementById('chview-split');
+function setChView(v){
+  if(CHVIEW===v) return;
+  CHVIEW=v;
+  chviewOnlineBtn.classList.toggle('active', v==='online');
+  chviewSplitBtn.classList.toggle('active', v==='split');
+  renderMethods(sel.value);
+  renderChMixYear();
+}
+chviewOnlineBtn.addEventListener('click', ()=>setChView('online'));
+chviewSplitBtn.addEventListener('click', ()=>setChView('split'));
+
 renderMethods(yopts[0]);
+renderChMixYear();
 
 // ---- volume by year (static, all years) ----
 // The current (partial) year is the latest in by_year — not hard-coded, so the
@@ -655,7 +773,15 @@ document.getElementById('note').innerHTML =
    mobile web merged into <i>Mobile (app&nbsp;+&nbsp;web)</i>) because DC's source labels drifted over the
    years &mdash; the <i>raw source</i> chart keeps the finer detail. Time-of-day is <b>DC local time</b>;
    per-channel lines show where sampling is unbiased. The two volume charts use the
-   <b>full ${DATA.bulk_total.toLocaleString()}-row</b> bulk dataset and are exact.`;
+   <b>full ${DATA.bulk_total.toLocaleString()}-row</b> bulk dataset and are exact.
+   <b>Label eras:</b> the <code>Mobile</code> source value was retired in fall 2024 —
+   so the 2024 Mobile/Desktop split mixes <code>Mobile</code> labels (Jan&ndash;Sep) with
+   Web-only labels (Oct&ndash;Dec). From <b>Oct 2024 – Oct 2025</b>, mobile-browser traffic
+   was reported as plain <code>Web</code> (no phone/desktop distinction); <code>iOS Browser</code> /
+   <code>Android Browser</code> labels only reappear from <b>Nov 2025</b>. That makes the
+   Mobile/Desktop split <b>not comparable</b> across 2023&ndash;2026 — the <i>Online (web&nbsp;+&nbsp;app)</i>
+   view (the default) merges them back into one series that is comparable; the split view
+   hatches the affected 2024 and 2025 bars.`;
 
 // Freshness stamp (auto-refreshed monthly; see README "Refresh").
 (function(){
