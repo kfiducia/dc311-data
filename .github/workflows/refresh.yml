@@ -11,6 +11,10 @@ name: Refresh dashboard data
 #   * agg/categories.json, agg/anomalies.json   — category + ward-anomaly boards
 #   * agg/smd.json, agg/smd_boundaries.min.geojson — SMD chart + choropleth (smd.py)
 #   * agg/area_trends/*  — area-trends.html monthly per-area cubes (area_trends.py)
+#   * agg/refix.json  — refix.html "do fixes stick?" re-filed-request rates (refix.py).
+#     Computed from the committed checkpoints every run, so it follows the weekly
+#     pull; a copy is also committed with the monthly seed (last step), which a
+#     failed build/guardrail and a deploy-only run both fall back to.
 #   * agg/rats/*  — rat-report export consumed by abatement.home-rule.org (rats.py).
 #     A PUBLISHED CONTRACT: that site's cron polls agg/rats/meta.json and reloads
 #     when `generated` changes. A deploy-only run (skip_build) publishes WITHOUT
@@ -93,6 +97,14 @@ jobs:
         continue-on-error: true
         run: python -m unittest discover -s pipeline -p 'test_area_trends.py'
 
+      # refix.py unit tests (no data or network). Same pattern: a failure skips the
+      # refix build and the last committed agg/refix.json is published instead.
+      - name: Refix unit tests
+        id: refixtests
+        if: ${{ !inputs.skip_build }}
+        continue-on-error: true
+        run: python -m unittest discover -s pipeline -p 'test_refix.py'
+
       # Force the current, still-growing year to be re-pulled (fetch.py + smd.py
       # treat an existing per-year checkpoint as final; this matches "_<signal>_"
       # and "_smd_pts_" checkpoints alike).
@@ -159,6 +171,22 @@ jobs:
             rm -rf agg/area_trends
           fi
 
+      # Re-filed-request rates for refix.html. Reads the same _all_ checkpoints (no
+      # network), so it refreshes with every weekly pull, after the checkpoint
+      # refresh above. Never blocks the deploy: if the build or its guardrail
+      # fails, the last COMMITTED agg/refix.json is restored and published instead.
+      - name: Build refix rates
+        if: ${{ !inputs.skip_build && steps.refixtests.outcome == 'success' }}
+        continue-on-error: true
+        run: python pipeline/refix.py
+      - name: Guardrail (refix; restores the last committed copy on failure)
+        if: ${{ !inputs.skip_build }}
+        run: |
+          if ! python pipeline/guardrail.py --only refix; then
+            echo "::warning::refix failed its sanity check — publishing the last committed agg/refix.json"
+            git checkout -- agg/refix.json || rm -f agg/refix.json
+          fi
+
       # Sanity-gate the freshly built artifacts. On failure the job stops here, no
       # deploy runs, and the last good Pages deploy stays live.
       - name: Guardrail (build sanity)
@@ -210,6 +238,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/raw agg.json dashboard.html export_by_year.csv export_by_month.csv \
             export_source_counts.csv export_origin_counts.csv export_channel_counts.csv
+          # refix.json is absent if its build and its restore both failed; don't let
+          # a missing path abort the whole seed commit.
+          if [ -f agg/refix.json ]; then git add agg/refix.json; fi
           if git diff --cached --quiet; then
             echo "No raw-data changes to commit."
           else
