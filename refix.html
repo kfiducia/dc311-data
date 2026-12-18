@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DC 311 — Do Fixes Stick?</title>
-<meta name="description" content="How often a closed DC 311 request is filed again for the same issue at the same address soon after closing, by service and over time.">
+<title>DC 311 — Does Closed Mean Done?</title>
+<meta name="description" content="How often a closed DC 311 request is filed again for the same issue at the same address soon after closing: a trace of ticket statuses that don't match what residents see.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://kfiducia.github.io/dc311-data/refix.html">
-<meta property="og:title" content="DC 311 — Do Fixes Stick?">
-<meta property="og:description" content="How often a closed 311 request is filed again at the same spot within weeks.">
+<meta property="og:title" content="DC 311 — Does Closed Mean Done?">
+<meta property="og:description" content="How often residents file again after a 311 request is marked closed.">
 <meta property="og:image" content="https://kfiducia.github.io/dc311-data/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="DC 311 — Do Fixes Stick?">
-<meta name="twitter:description" content="How often a closed 311 request is filed again at the same spot within weeks.">
+<meta name="twitter:title" content="DC 311 — Does Closed Mean Done?">
+<meta name="twitter:description" content="How often residents file again after a 311 request is marked closed.">
 <meta name="twitter:image" content="https://kfiducia.github.io/dc311-data/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -167,13 +167,13 @@
 <body>
 <nav class="nav"><div class="nav-inner">
   <a class="nav-back" href="index.html">dashboards</a>
-  <span class="nav-tag">fixes</span>
+  <span class="nav-tag">status</span>
 </div></nav>
 
 <div class="wrap">
   <header class="page">
-    <h1 class="label-stack"><span class="top">Do fixes</span><span class="bot">stick?</span></h1>
-    <p class="sub">DC's 311 agency tells residents to open a new request instead of reopening a closed one when a fix didn't hold. So the closest trace of a reopen is a new request for the same issue at the same address, filed soon after the first was closed.</p>
+    <h1 class="label-stack"><span class="top">Does closed</span><span class="bot">mean done?</span></h1>
+    <p class="sub">A 311 request can be marked closed while the problem is still there: the work is handed to another system or agency, the case is closed as no action, or the job simply isn't done. DC tells residents to open a new request instead of reopening a closed one, so filing again is all they can do. This page counts how often that happens: a new request for the same issue at the same address, soon after the first was closed.</p>
     <p class="prov" id="prov">Loading…</p>
   </header>
 
@@ -205,10 +205,31 @@
     <p>Each bar is 100 closed requests of that service. The full bar is how many were filed again; the orange part is above what would happen anyway.</p>
     <div class="legend">
       <span><b style="background:var(--base)"></b>Would happen anyway</span>
-      <span><b style="background:var(--accent)"></b>Above normal (likely reopens)</span>
+      <span><b style="background:var(--accent)"></b>Above normal (filed again)</span>
     </div>
     <div class="rows" id="rows"></div>
     <p class="note" id="svcNote"></p>
+  </section>
+
+  <section class="card" id="dayCard" hidden>
+    <h2>When people come back</h2>
+    <p>For problem-report services: of the requests filed again above normal, how many days after closing did the first one land? Per 100 closed requests.</p>
+    <div class="chart-box" style="height:240px"><canvas id="dayChart" role="img" aria-label="Re-filed requests above normal per 100 closed, by days after closing"></canvas></div>
+    <p class="note" id="dayNote"></p>
+  </section>
+
+  <section class="card" id="speedCard" hidden>
+    <h2>How fast it was closed</h2>
+    <p>For problem-report services: filed again above normal, per 100 closed, by how long the request took to close.</p>
+    <div class="rows" id="speedRows"></div>
+    <p class="note" id="speedNote"></p>
+  </section>
+
+  <section class="card" id="limitsCard" hidden>
+    <h2>What this can and can't say</h2>
+    <p><b>Can:</b> closed requests are filed again at the same spot far more than normal, most of all in the first day or two, and most of all when the request was closed fastest. That is the pattern to expect when a status says closed while the problem is still there.</p>
+    <p><b>Can't:</b> say why a request was closed. The public data has no closure reason, status text or handoff flag. A request passed to another system, closed as no action or as a duplicate, or closed after a repair that failed all look the same here, and so does a new problem at the same spot.</p>
+    <p style="margin-bottom:0"><b>What would settle it:</b> the closure reason or disposition for each request from DC's 311 system, for example through a records request. With it, the re-files could be split by how the original was closed.</p>
   </section>
 
   <section class="card" id="trendCard" hidden>
@@ -222,9 +243,9 @@
   </section>
 
   <div class="foot">
-    <b>How this is measured.</b> A closed request counts if another request of the same service type was filed at the same address (matched by identical map coordinates) in the days after it closed.
-    "Would happen anyway" runs the same check one year later, so chronic spots and busy services are not mistaken for reopens; the gap between the two is the "above normal" share.
-    It cannot tell a reopen from a genuinely new problem at the same spot, and it misses re-files placed slightly apart. Default pins that DC stamps on many unrelated requests are left out.
+    <b>How this is measured.</b> A closed request counts if another request of the same service type was filed at the same address (matched by identical map coordinates) in the days after it closed. Parking, meters, scheduled collection, deliveries and information requests repeat at the same spot by nature, so they are listed separately and left out of the headline and the two sections on timing and speed.
+    "Would happen anyway" runs the same check one year later, so chronic spots and busy services are not mistaken for a closed-but-not-done request; the gap between the two is the "above normal" share.
+    It cannot tell a status mismatch from a failed repair or a genuinely new problem at the same spot, and it misses re-files placed slightly apart. Default pins that DC stamps on many unrelated requests are left out.
     Only requests whose one-year comparison window has finished are counted, so the newest closings are not here yet.
     <br><br>Built weekly from the same raw checkpoints as the other dashboards (<code>pipeline/refix.py</code>). · <a href="index.html" style="text-decoration:underline">all dashboards</a>
   </div>
@@ -234,7 +255,7 @@
 const $ = id => document.getElementById(id);
 const pct = (x, n) => n ? 100 * x / n : 0;
 const excess = o => pct(o.r - o.p, o.n);
-let DOC = null, chart = null;
+let DOC = null, chart = null, dayChart = null;
 
 // Short labels for the longest service names.
 const LABEL = {
@@ -255,13 +276,14 @@ function renderHero() {
   const f = cur().fix, e = Math.round(excess(f)), base = Math.round(pct(f.p, f.n));
   $('heroN').textContent = e;
   $('heroText').innerHTML =
-    `About <b>${e} in every 100</b> closed requests for fixes (potholes, streetlights, rodents, dumping and similar) ` +
+    `About <b>${e} in every 100</b> closed requests for problems like potholes, streetlights, rodents and dumping ` +
     `are filed again at the same spot within ${days()} days, beyond what would happen anyway. ` +
+    `The status said closed, and the resident came back. ` +
     `${fmtN(f.n)} closed requests, 2016 to ${cur().closed_through.slice(0, 4)}.`;
   let h = '';
   for (let i = 0; i < 100; i++) h += `<i${i < e ? ' class="b"' : ''}${i >= e + base ? ' style="opacity:.35"' : ''}></i>`;
   $('dots').innerHTML = h;
-  $('dotsKey').textContent = `100 closed requests: ${e} orange are likely reopens, ${base} grey are repeats we would see anyway.`;
+  $('dotsKey').textContent = `100 closed requests: ${e} orange are filed again above normal, ${base} grey are repeats we would see anyway.`;
 }
 
 function renderRows() {
@@ -283,6 +305,50 @@ function renderRows() {
     `Services with at least ${fmtN(DOC.min_service_n)} closed requests. The number on the right is the orange part.`;
 }
 
+
+function chartColors() {
+  const css = getComputedStyle(document.documentElement);
+  return { accent: css.getPropertyValue('--accent').trim(), ink: css.getPropertyValue('--ink-2').trim(),
+           line: css.getPropertyValue('--line').trim() };
+}
+
+function renderDay() {
+  const w = cur(), n = w.fix.n, c = chartColors();
+  const exc = w.by_day.real.map((r, i) => Math.max(pct(r - w.by_day.placebo[i], n), 0));
+  const total = exc.reduce((a, b) => a + b, 0);
+  const first2 = (exc[0] || 0) + (exc[1] || 0);
+  const font = { family: 'JetBrains Mono', size: 11 };
+  if (dayChart) dayChart.destroy();
+  dayChart = new Chart($('dayChart'), {
+    type: 'bar',
+    data: { labels: exc.map((_, i) => i + 1), datasets: [{ label: 'Filed again above normal, per 100 closed', data: exc, backgroundColor: c.accent }] },
+    options: { responsive: true, maintainAspectRatio: false,
+      scales: { x: { ticks: { color: c.ink, font }, grid: { display: false }, title: { display: true, text: 'days after closing', color: c.ink, font } },
+                y: { beginAtZero: true, ticks: { color: c.ink, font }, grid: { color: c.line } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => `${fmt1(x.parsed.y)} per 100 closed requests` } } } },
+  });
+  $('dayNote').textContent = total > 0
+    ? `The first two days hold ${Math.round(100 * first2 / total)}% of the total, and day 1 alone is the tallest bar. ` +
+      `A request filed again the next day looks like someone who saw "closed" and found the problem still there.`
+    : '';
+}
+
+function renderSpeed() {
+  const w = cur(), rows = w.by_speed.filter(b => b.n > 0);
+  const ex = b => Math.max(pct(b.r - b.p, b.n), 0), max = Math.max(...rows.map(ex), 1);
+  $('speedRows').innerHTML = rows.map(b => {
+    const tip = `${esc(b.label)}: ${fmt1(ex(b))} per 100 filed again above normal (${fmtN(b.n)} closed requests)`;
+    return `<div class="row" title="${tip}"><div class="nm">${esc(b.label)}<small>${fmtN(b.n)} closed</small></div>` +
+      `<div class="track" role="img" aria-label="${tip}"><div class="e" style="width:${ex(b) / max * 100}%"></div></div>` +
+      `<div class="v">+${fmt1(ex(b))}</div></div>`;
+  }).join('');
+  const first = rows[0], last = rows[rows.length - 1];
+  $('speedNote').textContent = rows.length > 1 && ex(first) > ex(last)
+    ? `Requests closed ${first.label.toLowerCase()} came back about ${(ex(first) / Math.max(ex(last), .01)).toFixed(0)} times as often as those that took ${last.label.toLowerCase()}. ` +
+      `That fits a status getting ahead of the work, but quick, simple jobs also close fast, so it is a signal and not proof.`
+    : '';
+}
+
 function trendSeries() {
   const v = $('svc').value, w = cur();
   const src = v === '__fix' ? w.fix : w.services.find(s => s.name === v);
@@ -301,7 +367,7 @@ function renderTrend() {
     type: 'line',
     data: { labels: t.years, datasets: [
       { label: 'Would happen anyway', data: t.base, borderColor: base, backgroundColor: base, fill: 'origin', pointRadius: 0, borderWidth: 1.5, tension: .25 },
-      { label: 'Above normal (likely reopens)', data: t.exc, borderColor: accent, backgroundColor: accent + 'aa', fill: '-1', pointRadius: 3, borderWidth: 2, tension: .25 },
+      { label: 'Above normal (filed again)', data: t.exc, borderColor: accent, backgroundColor: accent + 'aa', fill: '-1', pointRadius: 3, borderWidth: 2, tension: .25 },
     ] },
     options: {
       responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
@@ -323,13 +389,13 @@ function fillSelects() {
   $('win').innerHTML = DOC.windows.map(w => `<option value="${w}"${w === DOC.headline_window ? ' selected' : ''}>${w} days of closing</option>`).join('');
   const s = DOC.by_window[DOC.headline_window].services;
   const opt = x => `<option value="${esc(x.name)}">${esc(nm(x.name))}</option>`;
-  $('svc').innerHTML = '<option value="__fix">All fix-type services</option>' +
-    '<optgroup label="Fixes">' + s.filter(x => !x.rec).sort((a, b) => nm(a.name).localeCompare(nm(b.name))).map(opt).join('') + '</optgroup>' +
+  $('svc').innerHTML = '<option value="__fix">All problem-report services</option>' +
+    '<optgroup label="Problem reports">' + s.filter(x => !x.rec).sort((a, b) => nm(a.name).localeCompare(nm(b.name))).map(opt).join('') + '</optgroup>' +
     '<optgroup label="Recurring services">' + s.filter(x => x.rec).sort((a, b) => nm(a.name).localeCompare(nm(b.name))).map(opt).join('') + '</optgroup>';
 }
 
 function renderAll() {
-  renderHero(); renderRows();
+  renderHero(); renderRows(); renderDay(); renderSpeed();
   if (!cur().services.find(s => s.name === $('svc').value) && $('svc').value !== '__fix') $('svc').value = '__fix';
   renderTrend();
 }
@@ -338,12 +404,12 @@ fetch('agg/refix.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new 
   DOC = d;
   $('prov').textContent = `Requests through ${d.data_through}, updated ${d.generated}. Same issue = same service type; same spot = identical map coordinates.`;
   fillSelects();
-  ['hero', 'svcCard', 'trendCard'].forEach(id => $(id).hidden = false);
+  ['hero', 'svcCard', 'dayCard', 'speedCard', 'limitsCard', 'trendCard'].forEach(id => $(id).hidden = false);
   renderAll();
   $('win').addEventListener('change', renderAll);
   $('rec').addEventListener('change', renderRows);
   $('svc').addEventListener('change', renderTrend);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderTrend);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderTrend(); renderDay(); });
 }).catch(() => {
   $('prov').textContent = '';
   const e = $('err');

@@ -18,9 +18,10 @@ web, desktop web, native app) and submission-volume trends.
   ones (`config.resolve_signals`, `RADAR_TOP_N`). The fine-grained "activity over
   time" heatmap is built for the rat signal only; other signals omit it (keeps the
   payload small — see DCD8)
-- `refix.html` + `agg/refix.json` — **Do Fixes Stick?**: how often a closed request
-  is filed again for the same service at the same coordinates within 7/14/30 days,
-  net of the same check run a year later (`pipeline/refix.py`; rebuilt every weekly
+- `refix.html` + `agg/refix.json` — **Does Closed Mean Done?**: how often a closed
+  request is filed again for the same service at the same coordinates within 7/14/30
+  days, net of the same check run a year later, plus when after closing it happens
+  and how fast the original was closed (`pipeline/refix.py`; rebuilt every weekly
   run from the `_all_` checkpoints, no network; copy committed with the monthly seed)
 - `submission_methods.md` — written findings
 - `export_*.csv` — underlying aggregate tables

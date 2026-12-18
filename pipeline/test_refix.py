@@ -74,6 +74,42 @@ class RefileFlagsTest(unittest.TestCase):
         self.assertEqual([i for i, v in enumerate(real) if v], [25])
 
 
+class FirstGapTest(unittest.TestCase):
+    def gaps(self, reqs):
+        g, t, rt = (np.array(x) for x in zip(*reqs))
+        return R.first_gap(g, t, np.maximum(rt, t))
+
+    def test_days_to_first_refile(self):
+        gap = self.gaps([(1, 100, 105), (1, 108, -1), (1, 120, -1)])
+        self.assertEqual(gap[0], 3)         # next request in the group is on day 108
+
+    def test_no_refile_and_other_groups(self):
+        gap = self.gaps([(1, 100, 105), (2, 108, -1)])
+        self.assertEqual(gap[0], R.NO_REFILE)
+
+    def test_same_day_as_close_is_not_a_refile(self):
+        gap = self.gaps([(1, 100, 105), (1, 105, -1)])
+        self.assertEqual(gap[0], R.NO_REFILE)
+
+    def test_a_request_is_not_its_own_refile(self):
+        self.assertEqual(self.gaps([(1, 110, 105)])[0], R.NO_REFILE)   # filed after "close"
+
+    def test_agrees_with_refile_flags(self):
+        reqs = [(1, 100, 105), (1, 108, 109), (1, 130, -1), (2, 100, 101), (2, 140, -1)]
+        g, t, rt = (np.array(x) for x in zip(*reqs))
+        gap = R.first_gap(g, t, np.maximum(rt, t))
+        _, real, _ = R.refile_flags(g, t, rt, 14, 10_000)
+        self.assertEqual([bool(x) for x in real], [bool(1 <= x <= 14) for x in gap])
+
+
+class SpeedBucketTest(unittest.TestCase):
+    def test_buckets(self):
+        names = [R.SPEED_BUCKETS[R.speed_bucket(d)][1] for d in (0, 1, 2, 3, 4, 7, 8, 14, 15, 30, 31, 900)]
+        self.assertEqual(names, ["Same day", "1 day", "2-3 days", "2-3 days", "4-7 days", "4-7 days",
+                                 "8-14 days", "8-14 days", "15-30 days", "15-30 days",
+                                 "Over 30 days", "Over 30 days"])
+
+
 class GroupIdsTest(unittest.TestCase):
     def test_same_code_and_spot_share_an_id(self):
         lat = np.array([3_889_000, 3_889_000, 3_889_000, 3_889_001])
@@ -161,6 +197,26 @@ class LoadAndSummarizeTest(unittest.TestCase):
         self.assertTrue(names["Bulk Collection"]["rec"])
         self.assertEqual(s["closed_through"],
                          date.fromordinal(rd["data_through"] - 365 - 14).isoformat())
+
+    def test_by_day_and_by_speed_add_up_to_the_fix_cohort(self):
+        # pothole A (filed Jan 1, closed Jan 5 = 4 days), re-filed Jan 7 (day 2);
+        # pothole B elsewhere (filed Jan 1, closed Jan 1), never re-filed.
+        rows = [
+            ["2020-01-01", "2020-01-05", "38.9", "-77.0", "", "S1", "Pothole", ""],
+            ["2020-01-07", "2020-01-30", "38.9", "-77.0", "", "S1", "Pothole", ""],
+            ["2020-01-01", "2020-01-01", "38.5", "-77.5", "", "S1", "Pothole", ""],
+            ["2022-06-01", "", "38.6", "-77.3", "", "S1", "Pothole", ""],
+        ]
+        write_year(self.tmp / "_all_2020.csv", rows)
+        rd = R.load_rows({2020: self.tmp / "_all_2020.csv"}, today=date(2023, 1, 1))
+        s = R.summarize(rd, 14, min_service_n=1)
+        self.assertEqual(s["fix"]["r"], sum(s["by_day"]["real"]))      # same re-files, split by day
+        self.assertEqual(s["by_day"]["real"][1], 1)                    # day 2
+        self.assertEqual(sum(b["n"] for b in s["by_speed"]), s["fix"]["n"])
+        self.assertEqual(sum(b["r"] for b in s["by_speed"]), s["fix"]["r"])
+        by = {b["label"]: b for b in s["by_speed"]}
+        self.assertEqual(by["4-7 days"]["r"], 1)                       # A took 4 days to close
+        self.assertEqual(by["Same day"]["n"], 1)                       # B
 
     def test_build_has_every_window(self):
         write_year(self.tmp / "_all_2020.csv",
