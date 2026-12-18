@@ -287,6 +287,39 @@ def check_area_trends(require, warns):
         warns.append(f"area_trends: SMD {s} ward vote only {share:.0%} — check its ward")
 
 
+def check_refix(require, warns):
+    """agg/refix.json (refix.py): every window present with a fix-type cohort of
+    real size, rates in range, and the re-file rate not below its own placebo
+    baseline (it can't be, if "same spot soon after closing" means anything).
+
+    Run on its own (`--only refix`) by refresh.yml, NOT from main(): a broken
+    refix build falls back to the last committed copy instead of blocking the
+    rest of the site."""
+    doc, _ = _load("agg/refix.json")
+    if not isinstance(doc, dict):
+        require(False, f"agg/refix.json missing or malformed ({doc})")
+        return
+    wins = doc.get("windows") or []
+    require(len(wins) >= 3, f"refix: expected 3 windows, got {wins}")
+    require(bool(doc.get("data_through")), "refix: missing data_through")
+    for w in wins:
+        b = (doc.get("by_window") or {}).get(str(w))
+        if not isinstance(b, dict):
+            require(False, f"refix: window {w}d missing")
+            continue
+        fix = b.get("fix") or {}
+        n, r, p = fix.get("n", 0), fix.get("r", 0), fix.get("p", 0)
+        require(n >= 500_000, f"refix: {w}d fix-type cohort too small ({n:,})")
+        if n:
+            require(0 < r / n < 0.5, f"refix: {w}d re-file rate out of range ({r / n:.1%})")
+            require(r >= p, f"refix: {w}d re-file rate {r / n:.1%} below its baseline {p / n:.1%}")
+        require(len(b.get("services") or []) >= 15, f"refix: {w}d has too few services")
+        require(bool(b.get("closed_through")), f"refix: {w}d missing closed_through")
+    skipped = sum((doc.get("skipped") or {}).values())
+    if skipped > 250_000:
+        warns.append(f"refix: {skipped:,} requests skipped (placeholder pins, no coordinates)")
+
+
 def main():
     errs = []
     warns = []
@@ -379,10 +412,20 @@ def main_area_trends():
     report(errs, warns, "AREA TRENDS SANITY FAILED:", "Area-trends guardrail passed.")
 
 
+def main_refix():
+    """`--only refix`: exit 1 if agg/refix.json is broken. refresh.yml then restores
+    the last committed copy rather than failing the whole run."""
+    errs, warns = [], []
+    check_refix(lambda ok, msg: ok or errs.append(msg), warns)
+    report(errs, warns, "REFIX SANITY FAILED:", "Refix guardrail passed.")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--only", "area-trends"]:
         main_area_trends()
+    elif sys.argv[1:] == ["--only", "refix"]:
+        main_refix()
     elif sys.argv[1:]:
-        raise SystemExit("usage: guardrail.py [--only area-trends]")
+        raise SystemExit("usage: guardrail.py [--only area-trends|refix]")
     else:
         main()
