@@ -104,7 +104,15 @@ jobs:
         id: refixtests
         if: ${{ !inputs.skip_build }}
         continue-on-error: true
-        run: python -m unittest discover -s pipeline -p 'test_refix*.py'
+        run: python -m unittest discover -s pipeline -p 'test_refix.py'
+
+      # refix_areas.py tests, on their own step: they import area_trends / smd /
+      # shapely, and a failure there must only skip the area build, not refix.py.
+      - name: Refix area unit tests
+        id: refixareatests
+        if: ${{ !inputs.skip_build }}
+        continue-on-error: true
+        run: python -m unittest discover -s pipeline -p 'test_refix_areas.py'
 
       # Force the current, still-growing year to be re-pulled (fetch.py + smd.py
       # treat an existing per-year checkpoint as final; this matches "_<signal>_"
@@ -191,7 +199,7 @@ jobs:
       # The same rates by Ward / ANC / SMD (area_trends' geography; needs shapely).
       # Same fallback: a failed build or guardrail restores the committed copy.
       - name: Build refix area rates
-        if: ${{ !inputs.skip_build && steps.refixtests.outcome == 'success' }}
+        if: ${{ !inputs.skip_build && steps.refixareatests.outcome == 'success' }}
         continue-on-error: true
         run: python pipeline/refix_areas.py
       - name: Guardrail (refix areas; restores the last committed copy on failure)

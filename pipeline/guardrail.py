@@ -359,6 +359,8 @@ def check_refix_areas(require, warns):
     require((doc.get("placed_pct") or 0) >= 95, f"refix_areas: only {doc.get('placed_pct')}% of requests placed in an SMD")
     k = len(doc.get("services") or [])
     require(k >= 3, "refix_areas: too few service slots")
+    if not areas:
+        return      # nothing left to compare; the failures above already say why
     for w in doc.get("windows") or []:
         rows = (doc.get("v") or {}).get(str(w))
         if not isinstance(rows, list) or len(rows) != len(areas) or any(len(r) != 3 * (k + 1) for r in rows):

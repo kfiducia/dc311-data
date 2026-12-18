@@ -123,16 +123,17 @@ def build(rows, smd_ids, tree, anc_of, windows=R.WINDOWS):
     fix_mask = fix_label[label_idx]
     gid = R.group_ids(rows["lat5"], rows["lon5"], rows["code"])
 
-    out = {}
-    slot_labels = None
-    closed_through = {}
-    for w in windows:
+    # The service slots are ranked once, on the headline window, so every window
+    # shares them; the headline window is therefore computed first.
+    order = sorted(windows, key=lambda w: w != R.HEADLINE_WINDOW)
+    out, closed_through, slot_labels = {}, {}, []
+    for w in order:
         elig, real, plac = R.refile_flags(gid, rows["t"], rows["rt"], w, rows["data_through"])
-        if slot_labels is None:      # fixed by the headline window so every window shares slots
+        if w == order[0]:
             slot_labels = top_services(labels, label_idx, fix_mask, elig)
-        cube = area_cube(levels, fix_mask, label_idx, slot_labels, elig, real, plac)
-        out[str(w)] = cube.tolist()
+        out[str(w)] = area_cube(levels, fix_mask, label_idx, slot_labels, elig, real, plac).tolist()
         closed_through[str(w)] = date.fromordinal(rows["data_through"] - R.PLACEBO_OFFSET - w).isoformat()
+    out = {str(w): out[str(w)] for w in windows}
 
     return {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
@@ -142,7 +143,7 @@ def build(rows, smd_ids, tree, anc_of, windows=R.WINDOWS):
         "min_area_n": MIN_AREA_N,
         "closed_through": closed_through,
         "placed_pct": round(100 * float(placed.mean()), 1),
-        "services": [labels[i] for i in (slot_labels or [])],
+        "services": [labels[i] for i in slot_labels],
         "areas": areas,
         "v": out,
     }
