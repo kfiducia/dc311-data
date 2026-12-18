@@ -126,6 +126,20 @@ class LoadAndSummarizeTest(unittest.TestCase):
         self.assertEqual(out["skipped"]["placeholder pin"], R.PLACEHOLDER_MAX_PER_YEAR + 1)
         self.assertEqual(list(out["rt"]), [date(2020, 1, 5).toordinal(), -1])
 
+    def test_load_drops_non_finite_coordinates_and_future_close_dates(self):
+        write_year(self.tmp / "_all_2020.csv", [
+            ["2020-01-01", "2020-01-05", "nan", "-77.0", "", "S1", "Pothole", ""],
+            ["2020-01-01", "2020-01-05", "38.9", "inf", "", "S1", "Pothole", ""],
+            ["2020-01-01", "2999-01-01", "38.9", "-77.0", "", "S1", "Pothole", ""],
+        ])
+        out = R.load_rows({2020: self.tmp / "_all_2020.csv"}, today=date(2020, 12, 31))
+        self.assertEqual(out["skipped"]["no coordinates"], 2)
+        self.assertEqual(list(out["rt"]), [-1])      # close date in the future -> still open
+
+    def test_group_ids_refuses_more_codes_than_it_can_pack(self):
+        with self.assertRaises(ValueError):
+            R.group_ids(np.array([1]), np.array([1]), np.array([4096]))
+
     def test_summarize_counts_by_cohort_service_and_year(self):
         # 3 pothole requests at one spot: #1 closed Jan 5, re-filed Jan 10 (real);
         # #2 closed Jan 12; #3 (Jan 10) open. One closed bulk request elsewhere.

@@ -35,6 +35,7 @@ Run:  python pipeline/refix.py     (after fetch.py; reads data/raw/_all_<year>.c
 """
 import csv
 import json
+import math
 import re
 import sys
 from collections import Counter
@@ -79,6 +80,8 @@ def is_recurring(label):
 def group_ids(lat5, lon5, code_idx):
     """One integer per (service code, coordinate) pair: requests with the same id
     are "the same issue at the same spot"."""
+    if len(code_idx) and int(code_idx.max()) >= 4096:
+        raise ValueError("more than 4096 service codes: widen the code field in group_ids")
     lat = lat5.astype(np.int64) + 10_000_000          # shift off negatives
     lon = lon5.astype(np.int64) + 20_000_000
     combo = (lat * 40_000_000 + lon) * 4096 + code_idx.astype(np.int64)
@@ -221,6 +224,9 @@ def load_rows(files, today=None):
             except (KeyError, TypeError, ValueError):
                 skipped["no coordinates"] += 1
                 continue
+            if not (math.isfinite(la) and math.isfinite(lo)):   # "nan" / "inf" parse fine
+                skipped["no coordinates"] += 1
+                continue
             if (r["lat"], r["lon"]) in placeholder:
                 skipped["placeholder pin"] += 1
                 continue
@@ -229,6 +235,8 @@ def load_rows(files, today=None):
             li = label_ix.setdefault(name, len(label_ix))
             t.append(filed)
             closed = _day((r.get("resolved") or "")[:10], cache) if r.get("resolved") else -1
+            if closed > today:      # a close date in the future is bad data: treat as open
+                closed = -1
             rt.append(closed)
             lat5.append(round(la * scale))
             lon5.append(round(lo * scale))

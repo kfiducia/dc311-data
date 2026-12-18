@@ -237,8 +237,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/raw agg.json dashboard.html export_by_year.csv export_by_month.csv \
-            export_source_counts.csv export_origin_counts.csv export_channel_counts.csv \
-            agg/refix.json
+            export_source_counts.csv export_origin_counts.csv export_channel_counts.csv
+          # refix.json is absent if its build and its restore both failed; don't let
+          # a missing path abort the whole seed commit.
+          if [ -f agg/refix.json ]; then git add agg/refix.json; fi
           if git diff --cached --quiet; then
             echo "No raw-data changes to commit."
           else

@@ -302,6 +302,8 @@ def check_refix(require, warns):
     wins = doc.get("windows") or []
     require(len(wins) >= 3, f"refix: expected 3 windows, got {wins}")
     require(bool(doc.get("data_through")), "refix: missing data_through")
+    require(str(doc.get("headline_window")) in (doc.get("by_window") or {}),
+            f"refix: headline_window {doc.get('headline_window')} has no data")
     for w in wins:
         b = (doc.get("by_window") or {}).get(str(w))
         if not isinstance(b, dict):
