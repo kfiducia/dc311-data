@@ -1,9 +1,11 @@
-"""Re-filed request rate for refix.html: do closed 311 requests get filed again?
+"""Re-filed request rate for refix.html: does "closed" mean done?
 
 DC's 311 agency tells residents to open a NEW request instead of reopening a
-closed one when a fix didn't hold. So the closest trace of a "reopen" in the data
-is a new request for the same issue at the same spot shortly after the first was
-closed. For every closed request this asks:
+closed one. When a request is marked closed but the problem is still there (the
+work was handed to another system or agency, closed as no action, or simply not
+done), the resident's only recourse is to file again. So a new request for the
+same issue at the same spot shortly after the first was closed is the trace that
+a status didn't match what the resident saw. For every closed request this asks:
 
     was another request of the SAME SERVICE CODE filed at the SAME COORDINATES
     1..W days after this one's closed date?        (W = 7, 14, 30)
@@ -20,8 +22,15 @@ the gap between the real and placebo rate is the "above normal" share the page
 reports as likely reopens. A request is only counted once its placebo window has
 fully elapsed, so the newest ~13 months of closings are not in the rates.
 
-What this cannot do: tell a reopen from a genuinely new problem at the same spot
-(a second pothole), or see a re-file placed a few meters away.
+Two further cuts, for the fix-type cohort only, test whether the pattern looks like
+a status problem: WHEN after closing the first re-file lands (a mismatch shows up
+in the first day or two; a recurring physical problem is spread out), and HOW FAST
+the request was closed (closed before any work could be done).
+
+What this cannot do: say WHY a request was closed (the data has no closure reason,
+status text or handoff flag), tell a status mismatch from a failed repair or a
+genuinely new problem at the same spot (a second pothole), or see a re-file placed
+a few meters away.
 
 Placeholder pins (a coordinate carrying > PLACEHOLDER_MAX_PER_YEAR requests in one
 year, smd.py's rule) are dropped: they are a default location, not a real spot,
@@ -56,6 +65,10 @@ PLACEHOLDER_MAX_PER_YEAR = 1000  # same rule as smd.py
 MIN_SERVICE_N = 10_000          # closed requests a service needs to get its own row
 COORD_DECIMALS = 5
 BIG = 1 << 21                   # day-number space per group in the sorted key
+NO_REFILE = 10 ** 6             # "gap" for a request that was never filed again
+# Time-to-close buckets (days from filed to closed): upper bounds, inclusive.
+SPEED_BUCKETS = ((0, "Same day"), (1, "1 day"), (3, "2-3 days"), (7, "4-7 days"),
+                 (14, "8-14 days"), (30, "15-30 days"), (None, "Over 30 days"))
 
 # Services where a repeat at the same spot is the normal rhythm of the service
 # (parking, meters, scheduled pickups, deliveries) or isn't a "fix" at all
@@ -121,6 +134,31 @@ def refile_flags(gid, t, rt, window, data_through, offset=PLACEBO_OFFSET):
     return eligible, real & eligible, placebo & eligible
 
 
+def first_gap(gid, t, base):
+    """Days from `base` to the first OTHER request in the same group filed on or
+    after base+1; NO_REFILE when there is none. `base` is per-request (e.g. its
+    close day). Used for "how many days after closing did the first re-file land"."""
+    gid = np.asarray(gid, dtype=np.int64)
+    t = np.asarray(t, dtype=np.int64)
+    base = np.asarray(base, dtype=np.int64)
+    key = np.sort(gid * BIG + t)
+    n = len(key)
+    lo = np.searchsorted(key, gid * BIG + base + 1, side="left")
+    at = lambda i: key[np.minimum(i, n - 1)]
+    # the first hit may be the request itself (filed after `base`): step past it once
+    lo = lo + ((lo < n) & (at(lo) == gid * BIG + t))
+    hit = (lo < n) & (at(lo) // BIG == gid)
+    return np.where(hit, at(lo) % BIG - base, NO_REFILE)
+
+
+def speed_bucket(days_to_close):
+    """Index into SPEED_BUCKETS for a filed-to-closed duration in days."""
+    for i, (hi, _) in enumerate(SPEED_BUCKETS):
+        if hi is None or days_to_close <= hi:
+            return i
+    return len(SPEED_BUCKETS) - 1
+
+
 def _counts(mask_n, mask_r, mask_p, idx, size):
     """Per-index (n, real, placebo) counts for the rows picked by the masks."""
     n = np.bincount(idx[mask_n], minlength=size)
@@ -172,10 +210,27 @@ def summarize(rows, window, min_service_n=MIN_SERVICE_N, offset=PLACEBO_OFFSET):
         services.append({"name": labels[i], "rec": is_recurring(labels[i]),
                          "n": int(n_l[i]), "r": int(r_l[i]), "p": int(p_l[i]),
                          "years": years_of([i])})
+    # fix-type cohort only: when the first re-file lands, and how fast it was closed
+    is_fix = np.array([not is_recurring(x) for x in labels], dtype=bool)[lab]
+    close = np.maximum(rows["rt"], rows["t"])
+    use = elig & is_fix
+    g_real = first_gap(gid, rows["t"], close)
+    g_plac = first_gap(gid, rows["t"], close + offset)
+    by_day = {"real": [int(((g_real == d) & use).sum()) for d in range(1, window + 1)],
+              "placebo": [int(((g_plac == d) & use).sum()) for d in range(1, window + 1)]}
+    top = max(hi for hi, _ in SPEED_BUCKETS if hi is not None) + 1   # first day of the open-ended bucket
+    sp = np.array([speed_bucket(d) for d in range(0, top + 1)])
+    bucket = sp[np.minimum(np.maximum(close - rows["t"], 0), top)]
+    by_speed = []
+    for i, (_, name) in enumerate(SPEED_BUCKETS):
+        m = use & (bucket == i)
+        by_speed.append({"label": name, "n": int(m.sum()),
+                         "r": int((m & real).sum()), "p": int((m & plac).sum())})
     # the newest closing day whose placebo window is complete
     closed_through = date.fromordinal(rows["data_through"] - offset - window).isoformat()
     return {"closed_through": closed_through, "fix": cohort(fix),
-            "recurring": cohort(rec), "services": services}
+            "recurring": cohort(rec), "services": services,
+            "by_day": by_day, "by_speed": by_speed}
 
 
 # --------------------------------------------------------------------------
