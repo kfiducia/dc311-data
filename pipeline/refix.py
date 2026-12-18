@@ -255,7 +255,7 @@ def load_rows(files, today=None):
     today = (today or datetime.now(timezone.utc).date()).toordinal()
     cache, code_ix = {}, {}
     label_ix = {}
-    t, rt, lat5, lon5, code, label, year = [], [], [], [], [], [], []
+    t, rt, lat5, lon5, code, label, year, ward = [], [], [], [], [], [], [], []
     skipped = Counter()
     scale = 10 ** COORD_DECIMALS
 
@@ -298,12 +298,13 @@ def load_rows(files, today=None):
             code.append(ci)
             label.append(li)
             year.append(int(r["date"][:4]))
+            ward.append(r.get("ward") or "")
     labels = sorted(label_ix, key=label_ix.__getitem__)
     arr = lambda x, dt: np.asarray(x, dtype=dt)
     t = arr(t, np.int64)
     return {"t": t, "rt": arr(rt, np.int64), "lat5": arr(lat5, np.int64),
             "lon5": arr(lon5, np.int64), "code": arr(code, np.int64),
-            "label": arr(label, np.int64), "year": arr(year, np.int64),
+            "label": arr(label, np.int64), "year": arr(year, np.int64), "ward": ward,
             "labels": labels, "data_through": int(t.max()) if len(t) else 0,
             "skipped": dict(skipped)}
 
