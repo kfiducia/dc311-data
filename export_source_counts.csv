@@ -1,23 +1,23 @@
 source,count
-Agent,547776
-Web,223049
+Agent,549124
+Web,224068
 Mobile,99971
-iOS,85999
+iOS,86784
 Portal,60408
-iOS Browser,54969
+iOS Browser,55812
 API IVR,49211
-Android,22011
-IVR,19964
+Android,22165
+IVR,19965
 SeeClickFix,19916
-Android Browser,10333
+Android Browser,10481
 OUC-Innovations,8070
-AWS Connect - Production,5778
+AWS Connect - Production,5888
+snap311,3369
 Text-To-311,3258
-snap311,3171
 EOM,2751
 DowntownBid,477
 API BID,246
-DPW-Trakster Key,40
+DPW-Trakster Key,43
 JPtest,3
 API,3
 Testing Class 2,2

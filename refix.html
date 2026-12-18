@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DC 311 — Does Closed Mean Done?</title>
+<meta name="description" content="How often a closed DC 311 request is filed again for the same issue at the same address soon after closing: a trace of ticket statuses that don't match what residents see.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kfiducia.github.io/dc311-data/refix.html">
+<meta property="og:title" content="DC 311 — Does Closed Mean Done?">
+<meta property="og:description" content="How often residents file again after a 311 request is marked closed.">
+<meta property="og:image" content="https://kfiducia.github.io/dc311-data/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DC 311 — Does Closed Mean Done?">
+<meta name="twitter:description" content="How often residents file again after a 311 request is marked closed.">
+<meta name="twitter:image" content="https://kfiducia.github.io/dc311-data/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&family=VT323&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="chart.umd.min.js"></script>
+<style>
+  :root {
+    --cream: #f3efe2;
+    --cream-2: #ecead9;
+    --ink: #1c1f24;
+    --ink-2: #4a4d52;
+    --muted: #8a8a85;
+    --line: #d8d4c5;
+    --base: #c9c5b4;
+    --accent: #d97e3f;
+    --crt: rgba(28, 31, 36, 0.04);
+    --nav-bg: rgba(244, 241, 232, 0.92);
+    --flag-bg: rgba(255, 255, 255, 0.4);
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --display: 'VT323', 'JetBrains Mono', monospace;
+    --ease: cubic-bezier(.2,.6,.2,1);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --cream: #15181d;
+      --cream-2: #1d2025;
+      --ink: #ece8d8;
+      --ink-2: #b5b1a4;
+      --muted: #8a8a82;
+      --line: #2c2f36;
+      --base: #3a3f48;
+      --accent: #e88a48;
+      --crt: rgba(255, 255, 255, 0.025);
+      --nav-bg: rgba(21, 24, 29, 0.92);
+      --flag-bg: rgba(255, 255, 255, 0.04);
+      color-scheme: dark;
+    }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--cream);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    background-image: repeating-linear-gradient(
+      to bottom, transparent 0, transparent 2px, var(--crt) 2px, var(--crt) 3px);
+  }
+  a { color: inherit; text-decoration: none; }
+  ::selection { background: var(--accent); color: var(--cream); }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 0 clamp(1.25rem, 3vw, 2.5rem); }
+
+  /* ─── Nav ─── */
+  .nav { position: sticky; top: 0; z-index: 50; background: var(--nav-bg);
+    backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .nav-inner { max-width: 1000px; margin: 0 auto;
+    padding: 0.9rem clamp(1.25rem, 3vw, 2.5rem);
+    display: flex; justify-content: space-between; align-items: center; }
+  .nav-back { font-weight: 700; font-size: .72rem; letter-spacing: .1em;
+    text-transform: lowercase; color: var(--ink-2); transition: color .2s var(--ease); }
+  .nav-back::before { content: "← "; color: var(--accent); }
+  .nav-back:hover { color: var(--accent); }
+  .nav-tag { font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .nav-tag::before { content: "// "; color: var(--accent); opacity: .8; }
+
+  /* ─── Header ─── */
+  header.page { padding: clamp(2.5rem, 5vw, 4rem) 0 1rem; }
+  .label-stack { font-family: var(--display); font-weight: 400; line-height: .9; color: var(--ink); margin: 0; }
+  .label-stack::before { content: ">_"; display: block; font-family: var(--mono);
+    font-size: .72rem; letter-spacing: .12em; color: var(--accent); font-weight: 600; margin-bottom: .65rem; }
+  .label-stack .top { display: block; opacity: .55; font-size: clamp(2rem, 4vw, 3rem); }
+  .label-stack .bot { display: block; font-size: clamp(2.4rem, 5vw, 3.8rem); }
+  .sub { margin-top: 1.1rem; font-size: .8rem; color: var(--ink-2); max-width: 80ch; line-height: 1.65; }
+  .sub::before { content: "// "; color: var(--accent); opacity: .8; }
+  .prov { margin-top: .8rem; font-size: .68rem; color: var(--muted); max-width: 92ch; line-height: 1.6; }
+
+  /* ─── Controls ─── */
+  .controls { margin-top: 1.5rem; padding: .85rem 1.1rem; border: 1px solid var(--line);
+    border-left: 3px solid var(--accent); background: var(--flag-bg);
+    display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; }
+  .controls .l { font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--ink-2); font-size: .68rem; }
+  .controls .l::before { content: ">"; color: var(--accent); margin-right: .4rem; }
+  .controls label.chk { display: inline-flex; align-items: center; gap: .4rem;
+    font-size: .72rem; color: var(--ink-2); cursor: pointer; }
+  select { background: var(--cream-2); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 0; padding: .35rem .65rem; font-family: var(--mono);
+    font-size: .72rem; font-weight: 600; letter-spacing: .06em; cursor: pointer; max-width: 100%; }
+  select:focus, input:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+
+  /* ─── Cards ─── */
+  .card { margin: 1.5rem 0 1rem; border: 1px solid var(--line); padding: 1.25rem 1.35rem 1.5rem; }
+  .card h2 { margin: 0 0 .35rem; font-family: var(--display); font-weight: 400;
+    font-size: 1.5rem; color: var(--ink); line-height: 1.05; }
+  .card h2::before { content: "// "; color: var(--accent); opacity: .8; font-family: var(--mono);
+    font-size: .68rem; letter-spacing: .12em; vertical-align: middle; margin-right: .25rem; }
+  .card p { margin: 0 0 .9rem; font-size: .72rem; letter-spacing: .02em; color: var(--ink-2); line-height: 1.5; }
+  .card p.note { margin: .9rem 0 0; color: var(--muted); }
+
+  /* ─── What counts ─── */
+  .rule { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; margin-top: 1.5rem; }
+  .rule div { border: 1px solid var(--line); padding: .8rem .9rem; font-size: .72rem; color: var(--ink-2); line-height: 1.5; }
+  .rule b { display: block; font-size: .64rem; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: .3rem; }
+
+  /* ─── Headline ─── */
+  .hero { display: grid; grid-template-columns: auto 1fr; gap: 1.5rem; align-items: center;
+    margin-top: 1.5rem; border: 1px solid var(--line); padding: 1.25rem 1.35rem; }
+  .hero .big { font-family: var(--display); font-size: clamp(3.5rem, 9vw, 5.5rem); line-height: .85;
+    color: var(--accent); white-space: nowrap; }
+  .hero .big small { font-size: .4em; color: var(--ink-2); margin-left: .25rem; }
+  .hero p { margin: 0; font-size: .78rem; color: var(--ink); line-height: 1.6; }
+  .dots { display: grid; grid-template-columns: repeat(25, 1fr); gap: 3px; max-width: 360px; margin-top: .9rem; }
+  .dots i { aspect-ratio: 1; border-radius: 50%; background: var(--base); }
+  .dots i.b { background: var(--accent); }
+  .dots-key { margin-top: .5rem; font-size: .64rem; color: var(--muted); }
+
+  /* ─── Bars ─── */
+  .legend { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; font-size: .66rem; color: var(--ink-2); margin-bottom: .9rem; }
+  .legend span { display: inline-flex; align-items: center; gap: .4rem; }
+  .legend b { width: 11px; height: 11px; display: inline-block; }
+  .rows { display: flex; flex-direction: column; gap: .45rem; }
+  .row { display: grid; grid-template-columns: minmax(130px, 240px) 1fr 60px; gap: .7rem; align-items: center; font-size: .72rem; }
+  .row .nm { overflow-wrap: anywhere; }
+  .row .nm small { display: block; color: var(--muted); font-size: .62rem; }
+  .track { height: 16px; display: flex; background: transparent; }
+  .track .p { background: var(--base); }
+  .track .e { background: var(--accent); }
+  .row.rec .e { background: var(--muted); opacity: .6; }
+  .row .v { text-align: right; font-weight: 700; color: var(--accent); }
+  .row.rec .v { color: var(--muted); }
+  .chart-box { position: relative; height: 320px; }
+  #refixmap { height: 56vh; min-height: 340px; border: 1px solid var(--line); margin-top: .4rem; }
+  .leaflet-container { background: var(--cream-2); font-family: var(--mono); }
+  .leaflet-tooltip { font-family: var(--mono); font-size: .72rem; }
+  .ramp { display: inline-flex; border: 1px solid var(--line); vertical-align: middle; }
+  .ramp i { width: 26px; height: 12px; display: inline-block; }
+  .scroll { max-height: 70vh; overflow-y: auto; border: 1px solid var(--line); padding: .7rem .8rem; margin-top: .9rem; }
+  .row .v small { display: block; font-weight: 400; font-size: .6rem; color: var(--muted); }
+  .row.thin { opacity: .55; }
+  .row.thin .v { color: var(--muted); font-weight: 400; font-size: .62rem; }
+  .err { margin-top: 1.5rem; padding: 1rem 1.2rem; border: 1px solid var(--accent); color: var(--ink); font-size: .78rem; }
+  .foot { margin: 2.5rem 0 3rem; padding-top: 1rem; border-top: 1px solid var(--line);
+    font-size: .68rem; color: var(--muted); line-height: 1.65; max-width: 92ch; }
+  .foot b { color: var(--ink-2); }
+  @media (max-width: 640px) {
+    .rule { grid-template-columns: 1fr; }
+    .hero { grid-template-columns: 1fr; }
+    .row { grid-template-columns: 1fr 52px; }
+    .row .track { grid-column: 1 / -1; grid-row: 2; }
+  }
+</style>
+</head>
+<body>
+<nav class="nav"><div class="nav-inner">
+  <a class="nav-back" href="index.html">dashboards</a>
+  <span class="nav-tag">status</span>
+</div></nav>
+
+<div class="wrap">
+  <header class="page">
+    <h1 class="label-stack"><span class="top">Does closed</span><span class="bot">mean done?</span></h1>
+    <p class="sub">A 311 request can be marked closed while the problem is still there: the work is handed to another system or agency, the case is closed as no action, or the job simply isn't done. DC tells residents to open a new request instead of reopening a closed one, so filing again is all they can do. This page counts how often that happens: a new request for the same issue at the same address, soon after the first was closed.</p>
+    <p class="prov" id="prov">Loading…</p>
+  </header>
+
+  <div class="rule" aria-label="What counts as a re-filed request">
+    <div><b>1. Same issue</b>A request of the same service type as the one that was closed, such as pothole after pothole.</div>
+    <div><b>2. Same spot</b>The same address. The data holds map coordinates, so requests with identical coordinates are matched.</div>
+    <div><b>3. Soon after</b>Filed within the chosen number of days after the first request was marked closed.</div>
+  </div>
+
+  <div class="controls">
+    <span class="l">Filed again within</span>
+    <select id="win" aria-label="Days after closing"></select>
+    <label class="chk"><input type="checkbox" id="rec"> include parking, bulk, trash and other recurring services</label>
+  </div>
+
+  <div id="err" class="err" hidden></div>
+
+  <section class="hero" id="hero" hidden aria-label="Headline">
+    <div class="big"><span id="heroN">–</span><small>in 100</small></div>
+    <div>
+      <p id="heroText"></p>
+      <div class="dots" id="dots"></div>
+      <div class="dots-key" id="dotsKey"></div>
+    </div>
+  </section>
+
+  <section class="card" id="svcCard" hidden>
+    <h2>By service</h2>
+    <p>Each bar is 100 closed requests of that service. The full bar is how many were filed again; the orange part is above what would happen anyway.</p>
+    <div class="legend">
+      <span><b style="background:var(--base)"></b>Would happen anyway</span>
+      <span><b style="background:var(--accent)"></b>Above normal (filed again)</span>
+    </div>
+    <div class="rows" id="rows"></div>
+    <p class="note" id="svcNote"></p>
+  </section>
+
+  <section class="card" id="areaCard" hidden>
+    <h2>Where it happens</h2>
+    <p id="areaIntro"></p>
+    <div class="controls" style="margin-top:0;margin-bottom:.4rem">
+      <span class="l">Level</span>
+      <select id="aLvl" aria-label="Level">
+        <option value="ward">Ward</option><option value="anc">ANC</option><option value="smd" selected>SMD</option>
+      </select>
+      <span class="l">Service</span><select id="aSvc" aria-label="Service"></select>
+    </div>
+    <div id="refixmap" role="img" aria-label="Map of Single Member Districts shaded by requests filed again above normal"></div>
+    <div class="legend" id="mapLegend" style="margin-top:.6rem"></div>
+    <div class="scroll"><div class="rows" id="areaRows"></div></div>
+    <p class="note" id="areaNote"></p>
+  </section>
+
+  <section class="card" id="dayCard" hidden>
+    <h2>When people come back</h2>
+    <p>For problem-report services: of the requests filed again above normal, how many days after closing did the first one land? Per 100 closed requests.</p>
+    <div class="chart-box" style="height:240px"><canvas id="dayChart" role="img" aria-label="Re-filed requests above normal per 100 closed, by days after closing"></canvas></div>
+    <p class="note" id="dayNote"></p>
+  </section>
+
+  <section class="card" id="speedCard" hidden>
+    <h2>How fast it was closed</h2>
+    <p>For problem-report services: filed again above normal, per 100 closed, by how long the request took to close.</p>
+    <div class="rows" id="speedRows"></div>
+    <p class="note" id="speedNote"></p>
+  </section>
+
+  <section class="card" id="limitsCard" hidden>
+    <h2>What this can and can't say</h2>
+    <p><b>Can:</b> <span id="canText"></span></p>
+    <p><b>Can't:</b> say why a request was closed. The public data has no closure reason, status text or handoff flag. A request passed to another system, closed as no action or as a duplicate, or closed after a repair that failed all look the same here, and so does a new problem at the same spot.</p>
+    <p style="margin-bottom:0"><b>What would settle it:</b> the closure reason or disposition for each request from DC's 311 system, for example through a records request. With it, the re-files could be split by how the original was closed.</p>
+  </section>
+
+  <section class="card" id="trendCard" hidden>
+    <h2>Over time</h2>
+    <p>Re-filed requests per 100 closed, by the year the request was filed.</p>
+    <div class="controls" style="margin-top:0;margin-bottom:1rem">
+      <span class="l">Service</span><select id="svc" aria-label="Service"></select>
+    </div>
+    <div class="chart-box"><canvas id="trend" role="img" aria-label="Re-filed requests per 100 closed, by year"></canvas></div>
+    <p class="note" id="trendNote"></p>
+  </section>
+
+  <div class="foot">
+    <b>How this is measured.</b> A closed request counts if another request of the same service type was filed at the same address (matched by identical map coordinates) in the days after it closed. Parking, meters, scheduled collection, deliveries and information requests repeat at the same spot by nature, so they are listed separately and left out of the headline and the two sections on timing and speed.
+    "Would happen anyway" runs the same check one year later, so chronic spots and busy services are not mistaken for a closed-but-not-done request; the gap between the two is the "above normal" share.
+    It cannot tell a status mismatch from a failed repair or a genuinely new problem at the same spot, and it misses re-files placed slightly apart. Default pins that DC stamps on many unrelated requests are left out.
+    Only requests whose one-year comparison window has finished are counted, so the newest closings are not here yet.
+    <br><br>Built weekly from the same raw checkpoints as the other dashboards (<code>pipeline/refix.py</code>). · <a href="index.html" style="text-decoration:underline">all dashboards</a>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const pct = (x, n) => n ? 100 * x / n : 0;
+const excess = o => pct(o.r - o.p, o.n);
+let DOC = null, chart = null, dayChart = null;
+
+// Short labels for the longest service names.
+const LABEL = {
+  'Abandoned Vehicle - On Public Property': 'Abandoned vehicle',
+  'Streetlight Repair Investigation': 'Streetlight repair',
+  'Rodent Inspection and Treatment': 'Rodent treatment',
+  'DCRA - Vacant Private Property Inspection': 'Vacant property inspection',
+};
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const nm = s => LABEL[s] || s;
+const fmt1 = x => x.toFixed(1);
+const fmtN = n => n.toLocaleString('en-US');
+
+function cur() { return DOC.by_window[$('win').value]; }
+function days() { return +$('win').value; }
+
+function renderHero() {
+  const f = cur().fix, e = Math.round(excess(f)), base = Math.round(pct(f.p, f.n));
+  $('heroN').textContent = e;
+  $('heroText').innerHTML =
+    `About <b>${e} in every 100</b> closed requests for problems like potholes, streetlights, rodents and dumping ` +
+    `are filed again at the same spot within ${days()} days, beyond what would happen anyway. ` +
+    `The status said closed, and the resident came back. ` +
+    `${fmtN(f.n)} closed requests, 2016 to ${cur().closed_through.slice(0, 4)}.`;
+  let h = '';
+  for (let i = 0; i < 100; i++) h += `<i${i < e ? ' class="b"' : ''}${i >= e + base ? ' style="opacity:.35"' : ''}></i>`;
+  $('dots').innerHTML = h;
+  $('dotsKey').textContent = `100 closed requests: ${e} orange are filed again above normal, ${base} grey are repeats we would see anyway.`;
+}
+
+function renderRows() {
+  const withRec = $('rec').checked;
+  const rows = cur().services.filter(s => withRec || !s.rec)
+    .sort((a, b) => (a.rec - b.rec) || (excess(b) - excess(a)));
+  const max = Math.max(...rows.map(s => pct(s.r, s.n)), 1);
+  $('rows').innerHTML = rows.map(s => {
+    const p = Math.max(pct(s.p, s.n), 0), e = Math.max(excess(s), 0);
+    const tip = `${esc(nm(s.name))}: ${fmt1(pct(s.r, s.n))} of 100 filed again within ${days()} days; ` +
+      `${fmt1(p)} would be expected anyway (${fmtN(s.n)} closed requests)`;
+    return `<div class="row${s.rec ? ' rec' : ''}" title="${tip}">` +
+      `<div class="nm">${esc(nm(s.name))}<small>${fmtN(s.n)} closed</small></div>` +
+      `<div class="track" role="img" aria-label="${tip}">` +
+      `<div class="p" style="width:${p / max * 100}%"></div><div class="e" style="width:${e / max * 100}%"></div></div>` +
+      `<div class="v">+${fmt1(e)}</div></div>`;
+  }).join('');
+  $('svcNote').textContent = `Per 100 closed requests, counting requests closed by ${cur().closed_through} (later ones have no full year of comparison yet). ` +
+    `Services with at least ${fmtN(DOC.min_service_n)} closed requests. The number on the right is the orange part.`;
+}
+
+
+function chartColors() {
+  const css = getComputedStyle(document.documentElement);
+  return { accent: css.getPropertyValue('--accent').trim(), ink: css.getPropertyValue('--ink-2').trim(),
+           line: css.getPropertyValue('--line').trim() };
+}
+
+// The two timing signals, computed from the data so the prose can never claim more than it shows.
+const MIN_BUCKET_N = 1000;     // a speed bucket needs this many closed requests to be compared
+function signals() {
+  const w = cur(), n = w.fix.n;
+  const out = { day: null, speed: null };
+  if (w.by_day) {
+    const exc = w.by_day.real.map((r, i) => Math.max(pct(r - w.by_day.placebo[i], n), 0));
+    const total = exc.reduce((a, b) => a + b, 0);
+    out.day = { exc, total, first2: total ? 100 * ((exc[0] || 0) + (exc[1] || 0)) / total : 0,
+                day1Peak: total > 0 && exc.indexOf(Math.max(...exc)) === 0 };
+  }
+  if (w.by_speed) {
+    const rows = w.by_speed.filter(b => b.n >= MIN_BUCKET_N);
+    const ex = b => Math.max(pct(b.r - b.p, b.n), 0);
+    if (rows.length > 1) {
+      const first = rows[0], last = rows[rows.length - 1];
+      out.speed = { rows, ex, first, last, fastestHigher: ex(first) > ex(last) };
+    }
+  }
+  return out;
+}
+
+function renderDay() {
+  const w = cur(), sg = signals();
+  if (!sg.day) { $('dayCard').hidden = true; return; }
+  const c = chartColors(), font = { family: 'JetBrains Mono', size: 11 };
+  if (dayChart) dayChart.destroy();
+  dayChart = new Chart($('dayChart'), {
+    type: 'bar',
+    data: { labels: sg.day.exc.map((_, i) => i + 1), datasets: [{ label: 'Filed again above normal, per 100 closed', data: sg.day.exc, backgroundColor: c.accent }] },
+    options: { responsive: true, maintainAspectRatio: false,
+      scales: { x: { ticks: { color: c.ink, font }, grid: { display: false }, title: { display: true, text: 'days after closing', color: c.ink, font } },
+                y: { beginAtZero: true, ticks: { color: c.ink, font }, grid: { color: c.line } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => `${fmt1(x.parsed.y)} per 100 closed requests` } } } },
+  });
+  let t = sg.day.total > 0 ? `The first two days hold ${Math.round(sg.day.first2)}% of the total` : '';
+  if (t && sg.day.day1Peak) t += ', and day 1 alone is the tallest bar. A request filed again the next day looks like someone who saw "closed" and found the problem still there.';
+  else if (t) t += '.';
+  $('dayNote').textContent = t;
+}
+
+function renderSpeed() {
+  const sg = signals();
+  if (!sg.speed) { $('speedCard').hidden = true; return; }
+  const { rows, ex, first, last } = sg.speed;
+  const max = Math.max(...rows.map(ex), 1);
+  $('speedRows').innerHTML = rows.map(b => {
+    const tip = `${esc(b.label)}: ${fmt1(ex(b))} per 100 filed again above normal (${fmtN(b.n)} closed requests)`;
+    return `<div class="row" title="${tip}"><div class="nm">${esc(b.label)}<small>${fmtN(b.n)} closed</small></div>` +
+      `<div class="track" role="img" aria-label="${tip}"><div class="e" style="width:${ex(b) / max * 100}%"></div></div>` +
+      `<div class="v">+${fmt1(ex(b))}</div></div>`;
+  }).join('');
+  let t = '';
+  if (sg.speed.fastestHigher) {
+    // a ratio only when the slow bucket is big enough to divide by without exaggerating
+    t = ex(last) >= 0.25
+      ? `Requests closed ${first.label.toLowerCase()} came back about ${Math.round(ex(first) / ex(last))} times as often as those that took ${last.label.toLowerCase()}. `
+      : `Requests closed ${first.label.toLowerCase()} came back far more often than those that took ${last.label.toLowerCase()}. `;
+    t += 'That fits a status getting ahead of the work, but quick, simple jobs also close fast, so it is a signal and not proof.';
+  }
+  $('speedNote').textContent = t;
+}
+
+function renderLimits() {
+  const f = cur().fix, sg = signals();
+  const early = sg.day && sg.day.total > 0 && (sg.day.day1Peak || sg.day.first2 >= 25);
+  const fast = sg.speed && sg.speed.fastestHigher;
+  let t = `closed requests are filed again at the same spot more than normal (about ${fmt1(excess(f))} per 100 above what would happen anyway)`;
+  if (early) t += ', most of all in the first day or two';
+  if (early && fast) t += ', and';
+  else if (fast) t += ',';
+  if (fast) t += ' most of all when the request was closed fastest';
+  t += '. ';
+  t += (early || fast)
+    ? 'That is the pattern to expect when a status says closed while the problem is still there.'
+    : 'The timing and speed signals that a status mismatch would leave are not clear in this window.';
+  $('canText').textContent = t;
+}
+
+
+// ---- Where it happens: Ward / ANC / SMD ----
+let AREAS = null, GEO = null, amap = null, byId = {};
+const RAMP = ['#f4cf92', '#eaa85f', '#d97e3f', '#b4531e', '#7a2e12'];
+const LVL_NAME = { ward: 'wards', anc: 'ANCs', smd: 'SMDs' };
+
+function areaWin() { const w = $('win').value; return AREAS.v[w] ? w : String(AREAS.headline_window); }
+function areaStats(i, w, slot) {
+  const v = AREAS.v[w][i], n = v[3 * slot], r = v[3 * slot + 1], p = v[3 * slot + 2];
+  // 196 * sqrt(r + p) / n: a conservative 95% margin (treats real and baseline as independent)
+  return { n, r, p, ex: n ? 100 * (r - p) / n : 0, moe: n ? 196 * Math.sqrt(r + p) / n : 0 };
+}
+function areaRowsFor(level) {
+  const w = areaWin(), slot = +$('aSvc').value;
+  return AREAS.areas.map((a, i) => Object.assign({ a, i }, areaStats(i, w, slot))).filter(x => x.a.level === level);
+}
+const areaWard = a => a.ward ? AREAS.areas.find(x => x.id === a.ward).name : '';
+const areaAnc = a => a.anc ? AREAS.areas.find(x => x.id === a.anc).name : '';
+
+function renderAreaList() {
+  const level = $('aLvl').value, min = AREAS.min_area_n;
+  const rows = areaRowsFor(level), ok = rows.filter(x => x.n >= min).sort((a, b) => b.ex - a.ex);
+  const thin = rows.filter(x => x.n < min).sort((a, b) => b.n - a.n);
+  const max = Math.max(...ok.map(x => 100 * x.r / x.n), 1);
+  const bar = (x, cls) => {
+    const p = Math.max(100 * x.p / x.n, 0), e = Math.max(x.ex, 0);
+    const where = [areaAnc(x.a), areaWard(x.a)].filter(Boolean).join(' · ');
+    const tip = `${esc(x.a.name)}: ${fmt1(100 * x.r / x.n)} of 100 filed again within ${days()} days; ${fmt1(p)} expected anyway (${fmtN(x.n)} closed requests)`;
+    return `<div class="row${cls}" title="${tip}"><div class="nm">${esc(x.a.name)}<small>${esc(where)}${where ? ' · ' : ''}${fmtN(x.n)} closed</small></div>` +
+      `<div class="track" role="img" aria-label="${tip}"><div class="p" style="width:${p / max * 100}%"></div><div class="e" style="width:${e / max * 100}%"></div></div>` +
+      `<div class="v">+${fmt1(x.ex)}<small>±${fmt1(x.moe)}</small></div></div>`;
+  };
+  $('areaRows').innerHTML = ok.map(x => bar(x, '')).join('') +
+    thin.map(x => `<div class="row thin"><div class="nm">${esc(x.a.name)}<small>${fmtN(x.n)} closed</small></div><div></div><div class="v">too few</div></div>`).join('');
+
+  // the note is computed: say only what the numbers show
+  const wards = areaRowsFor('ward').filter(x => x.n >= min), smds = areaRowsFor('smd').filter(x => x.n >= min);
+  const rng = a => a.length ? `${fmt1(Math.min(...a.map(x => x.ex)))} to ${fmt1(Math.max(...a.map(x => x.ex)))}` : '';
+  const city = areaStats(0, areaWin(), +$('aSvc').value);
+  const parts = [];
+  if (wards.length) parts.push(`across the ${wards.length} wards it runs from ${rng(wards)}`);
+  if (smds.length) parts.push(`across ${smds.length} SMDs with at least ${fmtN(min)} closed requests, from ${rng(smds)}`);
+  let t = `Citywide: +${fmt1(city.ex)} per 100.`;
+  if (parts.length) t += ' ' + parts.join('; ').replace(/^./, c => c.toUpperCase()) + '.';
+  else t += ` No ward or SMD has ${fmtN(min)} closed requests for this service and window.`;
+  t += ` The ± is a rough 95% margin: small areas have few events, so a gap smaller than it is mostly noise. ` +
+       `Areas are placed by 2023 SMD boundaries, as on Area Trends; ${LVL_NAME[level]} are listed in order of the orange part.`;
+  $('areaNote').textContent = t;
+}
+
+function rampColor(v, edges) {
+  let k = 0; while (k < edges.length && v > edges[k]) k++;
+  return RAMP[Math.min(RAMP.length - 1, k)];
+}
+
+function renderAreaMap() {
+  if (!amap || !GEO) return;
+  const min = AREAS.min_area_n, smds = areaRowsFor('smd'), val = {};
+  smds.forEach(x => { val[x.a.name.replace(/^SMD /, '')] = x; });
+  const ex = smds.filter(x => x.n >= min).map(x => x.ex).sort((a, b) => a - b);
+  const edges = [1, 2, 3, 4].map(q => ex.length ? ex[Math.min(ex.length - 1, Math.floor(q * ex.length / 5))] : 0);
+  Object.entries(byId).forEach(([id, layer]) => {
+    const x = val[id];
+    const ok = x && x.n >= min;
+    layer.setStyle({ fillColor: ok ? rampColor(x.ex, edges) : '#e9e5d8', fillOpacity: .85, weight: 1, color: '#ffffff' });
+    layer.unbindTooltip();
+    layer.bindTooltip(ok ? `<b>SMD ${esc(id)}</b> · +${fmt1(x.ex)} ±${fmt1(x.moe)} per 100 · ${fmtN(x.n)} closed`
+                         : `<b>SMD ${esc(id)}</b> · too few closed requests`, { sticky: true });
+  });
+  $('mapLegend').innerHTML = `lower <span class="ramp">${RAMP.map(c => `<i style="background:${c}"></i>`).join('')}</span> higher` +
+    ` · each shade is a fifth of SMDs, split at ${edges.map(fmt1).join(', ')} per 100` +
+    ` · grey: under ${fmtN(min)} closed requests · above-normal filed again within ${days()} days`;
+}
+
+function renderAreas() {
+  if (!AREAS) return;
+  renderAreaList(); renderAreaMap();
+}
+
+function initAreas() {
+  $('aSvc').innerHTML = '<option value="0">All problem-report services</option>' +
+    AREAS.services.map((s, i) => `<option value="${i + 1}">${esc(nm(s))}</option>`).join('');
+  $('areaIntro').textContent = 'The same measure for each Ward, ANC and Single Member District, so you can see where closed requests come back most. Pick a service to narrow it.';
+  renderAreaList();
+  $('areaCard').hidden = false;
+  ['aLvl', 'aSvc'].forEach(id => $(id).addEventListener('change', renderAreas));
+  if (typeof L === 'undefined') { noMap('The map could not be loaded; the ranked list below still works.'); return; }
+  try {
+    amap = L.map('refixmap', { scrollWheelZoom: false }).setView([38.905, -76.99], 11);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      { attribution: 'Tiles &copy; Esri', maxZoom: 16 }).addTo(amap);
+  } catch (e) { amap = null; noMap('The map could not be loaded; the ranked list below still works.'); return; }
+  fetch('agg/smd_boundaries.min.geojson').then(r => r.json()).then(g => {
+    GEO = g;
+    const gl = L.geoJSON(g, {
+      style: () => ({ weight: 1, color: '#ffffff', fillOpacity: .85, fillColor: '#e9e5d8' }),
+      onEachFeature: (f, layer) => { byId[f.properties.id] = layer; },
+    }).addTo(amap);
+    setTimeout(() => { amap.invalidateSize(); try { amap.fitBounds(gl.getBounds(), { padding: [8, 8] }); } catch (e) {} }, 0);
+    renderAreaMap();
+  }).catch(() => noMap('The map could not be loaded; the ranked list below still works.'));
+}
+
+function noMap(msg) {
+  $('refixmap').hidden = true;
+  $('mapLegend').textContent = msg;
+}
+
+function trendSeries() {
+  const v = $('svc').value, w = cur();
+  const src = v === '__fix' ? w.fix : w.services.find(s => s.name === v);
+  const yrs = Object.keys(src.years).sort();
+  const keep = yrs.filter(y => src.years[y][0] >= 200);   // thin years are noise
+  return { years: keep, base: keep.map(y => pct(src.years[y][2], src.years[y][0])),
+           exc: keep.map(y => Math.max(excess({ n: src.years[y][0], r: src.years[y][1], p: src.years[y][2] }), 0)) };
+}
+
+function renderTrend() {
+  const t = trendSeries();
+  const css = getComputedStyle(document.documentElement);
+  const accent = css.getPropertyValue('--accent').trim(), base = css.getPropertyValue('--base').trim(),
+        ink = css.getPropertyValue('--ink-2').trim(), line = css.getPropertyValue('--line').trim();
+  const cfg = {
+    type: 'line',
+    data: { labels: t.years, datasets: [
+      { label: 'Would happen anyway', data: t.base, borderColor: base, backgroundColor: base, fill: 'origin', pointRadius: 0, borderWidth: 1.5, tension: .25 },
+      { label: 'Above normal (filed again)', data: t.exc, borderColor: accent, backgroundColor: accent + 'aa', fill: '-1', pointRadius: 3, borderWidth: 2, tension: .25 },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: { ticks: { color: ink, font: { family: 'JetBrains Mono', size: 11 } }, grid: { color: line } },
+        y: { stacked: true, beginAtZero: true, ticks: { color: ink, font: { family: 'JetBrains Mono', size: 11 } },
+             grid: { color: line }, title: { display: true, text: `filed again within ${days()} days, per 100 closed`, color: ink, font: { family: 'JetBrains Mono', size: 11 } } },
+      },
+      plugins: { legend: { labels: { color: ink, font: { family: 'JetBrains Mono', size: 11 }, boxWidth: 12 } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt1(c.parsed.y)}` } } },
+    },
+  };
+  if (chart) chart.destroy();
+  chart = new Chart($('trend'), cfg);
+  $('trendNote').textContent = 'Years with fewer than 200 closed requests are left out. The top edge of the orange is the full re-filed rate.';
+}
+
+function fillSelects() {
+  $('win').innerHTML = DOC.windows.map(w => `<option value="${w}"${w === DOC.headline_window ? ' selected' : ''}>${w} days of closing</option>`).join('');
+  const s = DOC.by_window[DOC.headline_window].services;
+  const opt = x => `<option value="${esc(x.name)}">${esc(nm(x.name))}</option>`;
+  $('svc').innerHTML = '<option value="__fix">All problem-report services</option>' +
+    '<optgroup label="Problem reports">' + s.filter(x => !x.rec).sort((a, b) => nm(a.name).localeCompare(nm(b.name))).map(opt).join('') + '</optgroup>' +
+    '<optgroup label="Recurring services">' + s.filter(x => x.rec).sort((a, b) => nm(a.name).localeCompare(nm(b.name))).map(opt).join('') + '</optgroup>';
+}
+
+function renderAll() {
+  renderHero(); renderRows(); renderAreas(); renderDay(); renderSpeed(); renderLimits();
+  if (!cur().services.find(s => s.name === $('svc').value) && $('svc').value !== '__fix') $('svc').value = '__fix';
+  renderTrend();
+}
+
+fetch('agg/refix.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+  DOC = d;
+  $('prov').textContent = `Requests through ${d.data_through}, updated ${d.generated}. Same issue = same service type; same spot = identical map coordinates.`;
+  fillSelects();
+  ['hero', 'svcCard', 'dayCard', 'speedCard', 'limitsCard', 'trendCard'].forEach(id => $(id).hidden = false);
+  renderAll();
+  fetch('agg/refix_areas.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(a => { AREAS = a; initAreas(); }).catch(() => { $('areaCard').hidden = true; });
+  $('win').addEventListener('change', renderAll);
+  $('rec').addEventListener('change', renderRows);
+  $('svc').addEventListener('change', renderTrend);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderTrend(); renderDay(); });
+}).catch(() => {
+  $('prov').textContent = '';
+  const e = $('err');
+  e.hidden = false;
+  e.textContent = 'The re-filed request data could not be loaded. Try again after the next weekly refresh.';
+});
+</script>
+</body>
+</html>

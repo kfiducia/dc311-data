@@ -45,7 +45,8 @@ def month_bounds(y, m):
 
 
 def labels_map():
-    """{code: description} from the latest year layer."""
+    """{code: description} from the newest year layer with enough rows
+    (config._latest_layer), so early January doesn't drop labels."""
     lid = C._latest_layer()
     res = A.get(f"{C.ARCGIS_SERVICE}/{lid}/query",
                 {"where": "1=1", "groupByFieldsForStatistics": "SERVICECODE,SERVICECODEDESCRIPTION",

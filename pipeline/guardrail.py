@@ -287,6 +287,104 @@ def check_area_trends(require, warns):
         warns.append(f"area_trends: SMD {s} ward vote only {share:.0%} — check its ward")
 
 
+def check_refix(require, warns):
+    """agg/refix.json (refix.py): every window present with a fix-type cohort of
+    real size, rates in range, and the re-file rate not below its own placebo
+    baseline (it can't be, if "same spot soon after closing" means anything).
+
+    Run on its own (`--only refix`) by refresh.yml, NOT from main(): a broken
+    refix build falls back to the last committed copy instead of blocking the
+    rest of the site."""
+    doc, _ = _load("agg/refix.json")
+    if not isinstance(doc, dict):
+        require(False, f"agg/refix.json missing or malformed ({doc})")
+        return
+    wins = doc.get("windows") or []
+    require(len(wins) >= 3, f"refix: expected 3 windows, got {wins}")
+    require(bool(doc.get("data_through")), "refix: missing data_through")
+    require(str(doc.get("headline_window")) in (doc.get("by_window") or {}),
+            f"refix: headline_window {doc.get('headline_window')} has no data")
+    for w in wins:
+        b = (doc.get("by_window") or {}).get(str(w))
+        if not isinstance(b, dict):
+            require(False, f"refix: window {w}d missing")
+            continue
+        fix = b.get("fix") or {}
+        n, r, p = fix.get("n", 0), fix.get("r", 0), fix.get("p", 0)
+        require(n >= 500_000, f"refix: {w}d fix-type cohort too small ({n:,})")
+        if n:
+            require(0 < r / n < 0.5, f"refix: {w}d re-file rate out of range ({r / n:.1%})")
+            require(r >= p, f"refix: {w}d re-file rate {r / n:.1%} below its baseline {p / n:.1%}")
+        require(len(b.get("services") or []) >= 15, f"refix: {w}d has too few services")
+        require(bool(b.get("closed_through")), f"refix: {w}d missing closed_through")
+        bd = b.get("by_day") or {}
+        require(len(bd.get("real") or []) == w and len(bd.get("placebo") or []) == w,
+                f"refix: {w}d by_day is not {w} days long")
+        require(sum(bd.get("real") or []) == r,
+                f"refix: {w}d by_day does not add up to the re-file count")
+        require(sum(bd.get("placebo") or []) == p,
+                f"refix: {w}d by_day placebo does not add up to the baseline count")
+        sp = b.get("by_speed") or []
+        require(len(sp) >= 5 and sum(x.get("n", 0) for x in sp) == n
+                and sum(x.get("r", 0) for x in sp) == r and sum(x.get("p", 0) for x in sp) == p,
+                f"refix: {w}d by_speed does not add up to the fix-type cohort")
+    skipped = sum((doc.get("skipped") or {}).values())
+    if skipped > 250_000:
+        warns.append(f"refix: {skipped:,} requests skipped (placeholder pins, no coordinates)")
+
+
+def check_refix_areas(require, warns):
+    """agg/refix_areas.json (refix_areas.py): the area tree is complete, every
+    window has one row per area, and the wards, ANCs and SMDs each add up to the
+    city row for every count (they partition the same placed requests). A request
+    that lands in no SMD is left out of the city row too, so these sums are exact.
+
+    Run on its own (`--only refix-areas`) by refresh.yml, NOT from main(): a broken
+    build falls back to the last committed copy instead of blocking the site."""
+    doc, _ = _load("agg/refix_areas.json")
+    if not isinstance(doc, dict):
+        require(False, f"agg/refix_areas.json missing or malformed ({doc})")
+        return
+    areas = doc.get("areas") or []
+    by = {}
+    for i, a in enumerate(areas):
+        by.setdefault(a.get("level"), []).append(i)
+    require(len(by.get("city", [])) == 1 and areas and areas[0].get("level") == "city",
+            "refix_areas: first area must be the city")
+    require(len(by.get("ward", [])) == 8, "refix_areas: expected 8 wards")
+    require(len(by.get("anc", [])) >= 30, f"refix_areas: too few ANCs ({len(by.get('anc', []))})")
+    require(len(by.get("smd", [])) >= 300, f"refix_areas: too few SMDs ({len(by.get('smd', []))})")
+    require(all("/" not in a.get("id", "/") for a in areas), "refix_areas: an area id is not filename-safe")
+    require(doc.get("headline_window") in (doc.get("windows") or []), "refix_areas: headline window missing")
+    require((doc.get("placed_pct") or 0) >= 95, f"refix_areas: only {doc.get('placed_pct')}% of requests placed in an SMD")
+    k = len(doc.get("services") or [])
+    require(k >= 3, "refix_areas: too few service slots")
+    if not areas:
+        return      # nothing left to compare; the failures above already say why
+    for w in doc.get("windows") or []:
+        rows = (doc.get("v") or {}).get(str(w))
+        if not isinstance(rows, list) or len(rows) != len(areas) or any(len(r) != 3 * (k + 1) for r in rows):
+            require(False, f"refix_areas: window {w}d is not one row per area x {k + 1} slots")
+            continue
+        city = rows[0]
+        require(city[0] >= 500_000, f"refix_areas: {w}d city cohort too small ({city[0]:,})")
+        require(0 < city[1] / max(city[0], 1) < 0.5 and city[1] >= city[2],
+                f"refix_areas: {w}d city re-file rate out of range")
+        for lvl in ("ward", "anc", "smd"):
+            for slot in range(k + 1):
+                tot = [sum(rows[i][3 * slot + c] for i in by.get(lvl, [])) for c in range(3)]
+                require(tot == city[3 * slot:3 * slot + 3],
+                        f"refix_areas: {w}d {lvl} rows do not add up to the city (slot {slot})")
+    # the citywide build and this one count the same requests, bar the few that place nowhere
+    main_doc, _ = _load("agg/refix.json")
+    if isinstance(main_doc, dict):
+        hw = str(doc.get("headline_window"))
+        a = ((main_doc.get("by_window") or {}).get(hw) or {}).get("fix", {}).get("n")
+        b = (doc.get("v") or {}).get(hw, [[0]])[0][0]
+        if a and abs(a - b) > 0.01 * a:
+            warns.append(f"refix_areas: city cohort {b:,} differs from refix.json {a:,} by over 1%")
+
+
 def main():
     errs = []
     warns = []
@@ -379,10 +477,30 @@ def main_area_trends():
     report(errs, warns, "AREA TRENDS SANITY FAILED:", "Area-trends guardrail passed.")
 
 
+def main_refix_areas():
+    """`--only refix-areas`: exit 1 if agg/refix_areas.json is broken. refresh.yml then
+    restores the last committed copy rather than failing the whole run."""
+    errs, warns = [], []
+    check_refix_areas(lambda ok, msg: ok or errs.append(msg), warns)
+    report(errs, warns, "REFIX AREAS SANITY FAILED:", "Refix-areas guardrail passed.")
+
+
+def main_refix():
+    """`--only refix`: exit 1 if agg/refix.json is broken. refresh.yml then restores
+    the last committed copy rather than failing the whole run."""
+    errs, warns = [], []
+    check_refix(lambda ok, msg: ok or errs.append(msg), warns)
+    report(errs, warns, "REFIX SANITY FAILED:", "Refix guardrail passed.")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--only", "area-trends"]:
         main_area_trends()
+    elif sys.argv[1:] == ["--only", "refix"]:
+        main_refix()
+    elif sys.argv[1:] == ["--only", "refix-areas"]:
+        main_refix_areas()
     elif sys.argv[1:]:
-        raise SystemExit("usage: guardrail.py [--only area-trends]")
+        raise SystemExit("usage: guardrail.py [--only area-trends|refix|refix-areas]")
     else:
         main()
