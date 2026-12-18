@@ -22,7 +22,9 @@ web, desktop web, native app) and submission-volume trends.
   request is filed again for the same service at the same coordinates within 7/14/30
   days, net of the same check run a year later, plus when after closing it happens
   and how fast the original was closed (`pipeline/refix.py`; rebuilt every weekly
-  run from the `_all_` checkpoints, no network; copy committed with the monthly seed)
+  run from the `_all_` checkpoints, no network; copy committed with the monthly seed),
+  and `agg/refix_areas.json` (`pipeline/refix_areas.py`): the same rates by Ward, ANC and
+  SMD on a map and ranked list, using `area_trends.py`'s geography
 - `submission_methods.md` — written findings
 - `export_*.csv` — underlying aggregate tables
 - `agg.json` — aggregated volume/method data behind the dashboard

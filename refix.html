@@ -20,6 +20,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&family=VT323&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="chart.umd.min.js"></script>
 <style>
   :root {
@@ -152,6 +154,15 @@
   .row .v { text-align: right; font-weight: 700; color: var(--accent); }
   .row.rec .v { color: var(--muted); }
   .chart-box { position: relative; height: 320px; }
+  #refixmap { height: 56vh; min-height: 340px; border: 1px solid var(--line); margin-top: .4rem; }
+  .leaflet-container { background: var(--cream-2); font-family: var(--mono); }
+  .leaflet-tooltip { font-family: var(--mono); font-size: .72rem; }
+  .ramp { display: inline-flex; border: 1px solid var(--line); vertical-align: middle; }
+  .ramp i { width: 26px; height: 12px; display: inline-block; }
+  .scroll { max-height: 70vh; overflow-y: auto; border: 1px solid var(--line); padding: .7rem .8rem; margin-top: .9rem; }
+  .row .v small { display: block; font-weight: 400; font-size: .6rem; color: var(--muted); }
+  .row.thin { opacity: .55; }
+  .row.thin .v { color: var(--muted); font-weight: 400; font-size: .62rem; }
   .err { margin-top: 1.5rem; padding: 1rem 1.2rem; border: 1px solid var(--accent); color: var(--ink); font-size: .78rem; }
   .foot { margin: 2.5rem 0 3rem; padding-top: 1rem; border-top: 1px solid var(--line);
     font-size: .68rem; color: var(--muted); line-height: 1.65; max-width: 92ch; }
@@ -209,6 +220,22 @@
     </div>
     <div class="rows" id="rows"></div>
     <p class="note" id="svcNote"></p>
+  </section>
+
+  <section class="card" id="areaCard" hidden>
+    <h2>Where it happens</h2>
+    <p id="areaIntro"></p>
+    <div class="controls" style="margin-top:0;margin-bottom:.4rem">
+      <span class="l">Level</span>
+      <select id="aLvl" aria-label="Level">
+        <option value="ward">Ward</option><option value="anc">ANC</option><option value="smd" selected>SMD</option>
+      </select>
+      <span class="l">Service</span><select id="aSvc" aria-label="Service"></select>
+    </div>
+    <div id="refixmap" role="img" aria-label="Map of Single Member Districts shaded by requests filed again above normal"></div>
+    <div class="legend" id="mapLegend" style="margin-top:.6rem"></div>
+    <div class="scroll"><div class="rows" id="areaRows"></div></div>
+    <p class="note" id="areaNote"></p>
   </section>
 
   <section class="card" id="dayCard" hidden>
@@ -391,6 +418,103 @@ function renderLimits() {
   $('canText').textContent = t;
 }
 
+
+// ---- Where it happens: Ward / ANC / SMD ----
+let AREAS = null, GEO = null, amap = null, byId = {};
+const RAMP = ['#f4cf92', '#eaa85f', '#d97e3f', '#b4531e', '#7a2e12'];
+const LVL_NAME = { ward: 'wards', anc: 'ANCs', smd: 'SMDs' };
+
+function areaWin() { const w = $('win').value; return AREAS.v[w] ? w : String(AREAS.headline_window); }
+function areaStats(i, w, slot) {
+  const v = AREAS.v[w][i], n = v[3 * slot], r = v[3 * slot + 1], p = v[3 * slot + 2];
+  // 196 * sqrt(r + p) / n: a conservative 95% margin (treats real and baseline as independent)
+  return { n, r, p, ex: n ? 100 * (r - p) / n : 0, moe: n ? 196 * Math.sqrt(r + p) / n : 0 };
+}
+function areaRowsFor(level) {
+  const w = areaWin(), slot = +$('aSvc').value;
+  return AREAS.areas.map((a, i) => Object.assign({ a, i }, areaStats(i, w, slot))).filter(x => x.a.level === level);
+}
+const areaWard = a => a.ward ? AREAS.areas.find(x => x.id === a.ward).name : '';
+const areaAnc = a => a.anc ? AREAS.areas.find(x => x.id === a.anc).name : '';
+
+function renderAreaList() {
+  const level = $('aLvl').value, min = AREAS.min_area_n;
+  const rows = areaRowsFor(level), ok = rows.filter(x => x.n >= min).sort((a, b) => b.ex - a.ex);
+  const thin = rows.filter(x => x.n < min).sort((a, b) => b.n - a.n);
+  const max = Math.max(...ok.map(x => 100 * x.r / x.n), 1);
+  const bar = (x, cls) => {
+    const p = Math.max(100 * x.p / x.n, 0), e = Math.max(x.ex, 0);
+    const where = [areaAnc(x.a), areaWard(x.a)].filter(Boolean).join(' · ');
+    const tip = `${esc(x.a.name)}: ${fmt1(100 * x.r / x.n)} of 100 filed again within ${days()} days; ${fmt1(p)} expected anyway (${fmtN(x.n)} closed requests)`;
+    return `<div class="row${cls}" title="${tip}"><div class="nm">${esc(x.a.name)}<small>${esc(where)}${where ? ' · ' : ''}${fmtN(x.n)} closed</small></div>` +
+      `<div class="track" role="img" aria-label="${tip}"><div class="p" style="width:${p / max * 100}%"></div><div class="e" style="width:${e / max * 100}%"></div></div>` +
+      `<div class="v">+${fmt1(x.ex)}<small>±${fmt1(x.moe)}</small></div></div>`;
+  };
+  $('areaRows').innerHTML = ok.map(x => bar(x, '')).join('') +
+    thin.map(x => `<div class="row thin"><div class="nm">${esc(x.a.name)}<small>${fmtN(x.n)} closed</small></div><div></div><div class="v">too few</div></div>`).join('');
+
+  // the note is computed: say only what the numbers show
+  const wards = areaRowsFor('ward').filter(x => x.n >= min), smds = areaRowsFor('smd').filter(x => x.n >= min);
+  const rng = a => a.length ? `${fmt1(Math.min(...a.map(x => x.ex)))} to ${fmt1(Math.max(...a.map(x => x.ex)))}` : '';
+  const city = areaStats(0, areaWin(), +$('aSvc').value);
+  let t = `Citywide: +${fmt1(city.ex)} per 100. `;
+  if (wards.length) t += `Across the ${wards.length} wards it runs from ${rng(wards)}`;
+  if (smds.length) t += `; across ${smds.length} SMDs with at least ${fmtN(min)} closed requests, from ${rng(smds)}`;
+  t += `. The ± is a rough 95% margin: small areas have few events, so a gap smaller than it is mostly noise. ` +
+       `Areas are placed by 2023 SMD boundaries, as on Area Trends; ${LVL_NAME[level]} are listed in order of the orange part.`;
+  $('areaNote').textContent = t;
+}
+
+function rampColor(v, edges) {
+  let k = 0; while (k < edges.length && v > edges[k]) k++;
+  return RAMP[Math.min(RAMP.length - 1, k)];
+}
+
+function renderAreaMap() {
+  if (!amap || !GEO) return;
+  const min = AREAS.min_area_n, smds = areaRowsFor('smd'), val = {};
+  smds.forEach(x => { val[x.a.name.replace(/^SMD /, '')] = x; });
+  const ex = smds.filter(x => x.n >= min).map(x => x.ex).sort((a, b) => a - b);
+  const edges = [1, 2, 3, 4].map(q => ex.length ? ex[Math.min(ex.length - 1, Math.floor(q * ex.length / 5))] : 0);
+  Object.entries(byId).forEach(([id, layer]) => {
+    const x = val[id];
+    const ok = x && x.n >= min;
+    layer.setStyle({ fillColor: ok ? rampColor(x.ex, edges) : '#e9e5d8', fillOpacity: .85, weight: 1, color: '#ffffff' });
+    layer.unbindTooltip();
+    layer.bindTooltip(ok ? `<b>SMD ${esc(id)}</b> · +${fmt1(x.ex)} ±${fmt1(x.moe)} per 100 · ${fmtN(x.n)} closed`
+                         : `<b>SMD ${esc(id)}</b> · too few closed requests`, { sticky: true });
+  });
+  $('mapLegend').innerHTML = `lower <span class="ramp">${RAMP.map(c => `<i style="background:${c}"></i>`).join('')}</span> higher` +
+    ` · each shade is a fifth of SMDs, split at ${edges.map(fmt1).join(', ')} per 100` +
+    ` · grey: under ${fmtN(min)} closed requests · above-normal filed again within ${days()} days`;
+}
+
+function renderAreas() {
+  if (!AREAS) return;
+  renderAreaList(); renderAreaMap();
+}
+
+function initAreas() {
+  $('aSvc').innerHTML = '<option value="0">All problem-report services</option>' +
+    AREAS.services.map((s, i) => `<option value="${i + 1}">${esc(nm(s))}</option>`).join('');
+  $('areaIntro').textContent = 'The same measure for each Ward, ANC and Single Member District, so you can see where closed requests come back most. Pick a service to narrow it.';
+  $('areaCard').hidden = false;
+  amap = L.map('refixmap', { scrollWheelZoom: false }).setView([38.905, -76.99], 11);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    { attribution: 'Tiles &copy; Esri', maxZoom: 16 }).addTo(amap);
+  renderAreaList();
+  ['aLvl', 'aSvc'].forEach(id => $(id).addEventListener('change', renderAreas));
+  fetch('agg/smd_boundaries.min.geojson').then(r => r.json()).then(g => {
+    GEO = g;
+    const gl = L.geoJSON(g, {
+      style: () => ({ weight: 1, color: '#ffffff', fillOpacity: .85, fillColor: '#e9e5d8' }),
+      onEachFeature: (f, layer) => { byId[f.properties.id] = layer; },
+    }).addTo(amap);
+    setTimeout(() => { amap.invalidateSize(); try { amap.fitBounds(gl.getBounds(), { padding: [8, 8] }); } catch (e) {} }, 0);
+    renderAreaMap();
+  }).catch(() => { $('refixmap').hidden = true; $('mapLegend').textContent = 'The map could not be loaded.'; });
+}
+
 function trendSeries() {
   const v = $('svc').value, w = cur();
   const src = v === '__fix' ? w.fix : w.services.find(s => s.name === v);
@@ -437,7 +561,7 @@ function fillSelects() {
 }
 
 function renderAll() {
-  renderHero(); renderRows(); renderDay(); renderSpeed(); renderLimits();
+  renderHero(); renderRows(); renderAreas(); renderDay(); renderSpeed(); renderLimits();
   if (!cur().services.find(s => s.name === $('svc').value) && $('svc').value !== '__fix') $('svc').value = '__fix';
   renderTrend();
 }
@@ -448,6 +572,8 @@ fetch('agg/refix.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new 
   fillSelects();
   ['hero', 'svcCard', 'dayCard', 'speedCard', 'limitsCard', 'trendCard'].forEach(id => $(id).hidden = false);
   renderAll();
+  fetch('agg/refix_areas.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(a => { AREAS = a; initAreas(); }).catch(() => { /* the section stays hidden */ });
   $('win').addEventListener('change', renderAll);
   $('rec').addEventListener('change', renderRows);
   $('svc').addEventListener('change', renderTrend);
