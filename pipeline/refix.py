@@ -218,8 +218,9 @@ def summarize(rows, window, min_service_n=MIN_SERVICE_N, offset=PLACEBO_OFFSET):
     g_plac = first_gap(gid, rows["t"], close + offset)
     by_day = {"real": [int(((g_real == d) & use).sum()) for d in range(1, window + 1)],
               "placebo": [int(((g_plac == d) & use).sum()) for d in range(1, window + 1)]}
-    sp = np.array([speed_bucket(d) for d in range(0, 40)] + [len(SPEED_BUCKETS) - 1])
-    bucket = sp[np.minimum(np.maximum(close - rows["t"], 0), 40)]
+    top = max(hi for hi, _ in SPEED_BUCKETS if hi is not None) + 1   # first day of the open-ended bucket
+    sp = np.array([speed_bucket(d) for d in range(0, top + 1)])
+    bucket = sp[np.minimum(np.maximum(close - rows["t"], 0), top)]
     by_speed = []
     for i, (_, name) in enumerate(SPEED_BUCKETS):
         m = use & (bucket == i)

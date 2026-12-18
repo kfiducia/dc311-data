@@ -94,6 +94,17 @@ class FirstGapTest(unittest.TestCase):
     def test_a_request_is_not_its_own_refile(self):
         self.assertEqual(self.gaps([(1, 110, 105)])[0], R.NO_REFILE)   # filed after "close"
 
+    def test_same_day_duplicates_in_one_group(self):
+        # A closes on day 105; two duplicate re-files are both filed on day 108
+        reqs = [(1, 100, 105), (1, 108, -1), (1, 108, -1)]
+        gap = self.gaps(reqs)
+        self.assertEqual(gap[0], 3)
+        # the duplicates have no re-file of their own, not each other (same day, not after a close)
+        self.assertEqual(list(gap[1:]), [R.NO_REFILE, R.NO_REFILE])
+        g, t, rt = (np.array(x) for x in zip(*reqs))
+        _, real, _ = R.refile_flags(g, t, rt, 14, 10_000)
+        self.assertEqual([bool(x) for x in real], [True, False, False])
+
     def test_agrees_with_refile_flags(self):
         reqs = [(1, 100, 105), (1, 108, 109), (1, 130, -1), (2, 100, 101), (2, 140, -1)]
         g, t, rt = (np.array(x) for x in zip(*reqs))

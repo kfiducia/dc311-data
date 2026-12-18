@@ -322,8 +322,11 @@ def check_refix(require, warns):
                 f"refix: {w}d by_day is not {w} days long")
         require(sum(bd.get("real") or []) == r,
                 f"refix: {w}d by_day does not add up to the re-file count")
+        require(sum(bd.get("placebo") or []) == p,
+                f"refix: {w}d by_day placebo does not add up to the baseline count")
         sp = b.get("by_speed") or []
-        require(len(sp) >= 5 and sum(x.get("n", 0) for x in sp) == n,
+        require(len(sp) >= 5 and sum(x.get("n", 0) for x in sp) == n
+                and sum(x.get("r", 0) for x in sp) == r and sum(x.get("p", 0) for x in sp) == p,
                 f"refix: {w}d by_speed does not add up to the fix-type cohort")
     skipped = sum((doc.get("skipped") or {}).values())
     if skipped > 250_000:

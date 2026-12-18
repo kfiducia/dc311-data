@@ -227,7 +227,7 @@
 
   <section class="card" id="limitsCard" hidden>
     <h2>What this can and can't say</h2>
-    <p><b>Can:</b> closed requests are filed again at the same spot far more than normal, most of all in the first day or two, and most of all when the request was closed fastest. That is the pattern to expect when a status says closed while the problem is still there.</p>
+    <p><b>Can:</b> <span id="canText"></span></p>
     <p><b>Can't:</b> say why a request was closed. The public data has no closure reason, status text or handoff flag. A request passed to another system, closed as no action or as a duplicate, or closed after a repair that failed all look the same here, and so does a new problem at the same spot.</p>
     <p style="margin-bottom:0"><b>What would settle it:</b> the closure reason or disposition for each request from DC's 311 system, for example through a records request. With it, the re-files could be split by how the original was closed.</p>
   </section>
@@ -312,41 +312,83 @@ function chartColors() {
            line: css.getPropertyValue('--line').trim() };
 }
 
+// The two timing signals, computed from the data so the prose can never claim more than it shows.
+const MIN_BUCKET_N = 1000;     // a speed bucket needs this many closed requests to be compared
+function signals() {
+  const w = cur(), n = w.fix.n;
+  const out = { day: null, speed: null };
+  if (w.by_day) {
+    const exc = w.by_day.real.map((r, i) => Math.max(pct(r - w.by_day.placebo[i], n), 0));
+    const total = exc.reduce((a, b) => a + b, 0);
+    out.day = { exc, total, first2: total ? 100 * ((exc[0] || 0) + (exc[1] || 0)) / total : 0,
+                day1Peak: total > 0 && exc.indexOf(Math.max(...exc)) === 0 };
+  }
+  if (w.by_speed) {
+    const rows = w.by_speed.filter(b => b.n >= MIN_BUCKET_N);
+    const ex = b => Math.max(pct(b.r - b.p, b.n), 0);
+    if (rows.length > 1) {
+      const first = rows[0], last = rows[rows.length - 1];
+      out.speed = { rows, ex, first, last, fastestHigher: ex(first) > ex(last) };
+    }
+  }
+  return out;
+}
+
 function renderDay() {
-  const w = cur(), n = w.fix.n, c = chartColors();
-  const exc = w.by_day.real.map((r, i) => Math.max(pct(r - w.by_day.placebo[i], n), 0));
-  const total = exc.reduce((a, b) => a + b, 0);
-  const first2 = (exc[0] || 0) + (exc[1] || 0);
-  const font = { family: 'JetBrains Mono', size: 11 };
+  const w = cur(), sg = signals();
+  if (!sg.day) { $('dayCard').hidden = true; return; }
+  const c = chartColors(), font = { family: 'JetBrains Mono', size: 11 };
   if (dayChart) dayChart.destroy();
   dayChart = new Chart($('dayChart'), {
     type: 'bar',
-    data: { labels: exc.map((_, i) => i + 1), datasets: [{ label: 'Filed again above normal, per 100 closed', data: exc, backgroundColor: c.accent }] },
+    data: { labels: sg.day.exc.map((_, i) => i + 1), datasets: [{ label: 'Filed again above normal, per 100 closed', data: sg.day.exc, backgroundColor: c.accent }] },
     options: { responsive: true, maintainAspectRatio: false,
       scales: { x: { ticks: { color: c.ink, font }, grid: { display: false }, title: { display: true, text: 'days after closing', color: c.ink, font } },
                 y: { beginAtZero: true, ticks: { color: c.ink, font }, grid: { color: c.line } } },
       plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => `${fmt1(x.parsed.y)} per 100 closed requests` } } } },
   });
-  $('dayNote').textContent = total > 0
-    ? `The first two days hold ${Math.round(100 * first2 / total)}% of the total, and day 1 alone is the tallest bar. ` +
-      `A request filed again the next day looks like someone who saw "closed" and found the problem still there.`
-    : '';
+  let t = sg.day.total > 0 ? `The first two days hold ${Math.round(sg.day.first2)}% of the total` : '';
+  if (t && sg.day.day1Peak) t += ', and day 1 alone is the tallest bar. A request filed again the next day looks like someone who saw "closed" and found the problem still there.';
+  else if (t) t += '.';
+  $('dayNote').textContent = t;
 }
 
 function renderSpeed() {
-  const w = cur(), rows = w.by_speed.filter(b => b.n > 0);
-  const ex = b => Math.max(pct(b.r - b.p, b.n), 0), max = Math.max(...rows.map(ex), 1);
+  const sg = signals();
+  if (!sg.speed) { $('speedCard').hidden = true; return; }
+  const { rows, ex, first, last } = sg.speed;
+  const max = Math.max(...rows.map(ex), 1);
   $('speedRows').innerHTML = rows.map(b => {
     const tip = `${esc(b.label)}: ${fmt1(ex(b))} per 100 filed again above normal (${fmtN(b.n)} closed requests)`;
     return `<div class="row" title="${tip}"><div class="nm">${esc(b.label)}<small>${fmtN(b.n)} closed</small></div>` +
       `<div class="track" role="img" aria-label="${tip}"><div class="e" style="width:${ex(b) / max * 100}%"></div></div>` +
       `<div class="v">+${fmt1(ex(b))}</div></div>`;
   }).join('');
-  const first = rows[0], last = rows[rows.length - 1];
-  $('speedNote').textContent = rows.length > 1 && ex(first) > ex(last)
-    ? `Requests closed ${first.label.toLowerCase()} came back about ${(ex(first) / Math.max(ex(last), .01)).toFixed(0)} times as often as those that took ${last.label.toLowerCase()}. ` +
-      `That fits a status getting ahead of the work, but quick, simple jobs also close fast, so it is a signal and not proof.`
-    : '';
+  let t = '';
+  if (sg.speed.fastestHigher) {
+    // a ratio only when the slow bucket is big enough to divide by without exaggerating
+    t = ex(last) >= 0.25
+      ? `Requests closed ${first.label.toLowerCase()} came back about ${Math.round(ex(first) / ex(last))} times as often as those that took ${last.label.toLowerCase()}. `
+      : `Requests closed ${first.label.toLowerCase()} came back far more often than those that took ${last.label.toLowerCase()}. `;
+    t += 'That fits a status getting ahead of the work, but quick, simple jobs also close fast, so it is a signal and not proof.';
+  }
+  $('speedNote').textContent = t;
+}
+
+function renderLimits() {
+  const f = cur().fix, sg = signals();
+  const early = sg.day && sg.day.total > 0 && (sg.day.day1Peak || sg.day.first2 >= 25);
+  const fast = sg.speed && sg.speed.fastestHigher;
+  let t = `closed requests are filed again at the same spot more than normal (about ${fmt1(excess(f))} per 100 above what would happen anyway)`;
+  if (early) t += ', most of all in the first day or two';
+  if (early && fast) t += ', and';
+  else if (fast) t += ',';
+  if (fast) t += ' most of all when the request was closed fastest';
+  t += '. ';
+  t += (early || fast)
+    ? 'That is the pattern to expect when a status says closed while the problem is still there.'
+    : 'The timing and speed signals that a status mismatch would leave are not clear in this window.';
+  $('canText').textContent = t;
 }
 
 function trendSeries() {
@@ -395,7 +437,7 @@ function fillSelects() {
 }
 
 function renderAll() {
-  renderHero(); renderRows(); renderDay(); renderSpeed();
+  renderHero(); renderRows(); renderDay(); renderSpeed(); renderLimits();
   if (!cur().services.find(s => s.name === $('svc').value) && $('svc').value !== '__fix') $('svc').value = '__fix';
   renderTrend();
 }
