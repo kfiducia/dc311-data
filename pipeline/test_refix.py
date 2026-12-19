@@ -229,6 +229,11 @@ class LoadAndSummarizeTest(unittest.TestCase):
         self.assertEqual(by["4-7 days"]["r"], 1)                       # A took 4 days to close
         self.assertEqual(by["Same day"]["n"], 1)                       # B
 
+    def test_clean_agency_merges_spelling_variants(self):
+        self.assertEqual(R.clean_agency("SWMA- Solid Waste Management  Admistration "),
+                         R.clean_agency("SWMA- Solid Waste Management Administration"))
+        self.assertEqual(R.clean_agency(None), "")
+
     def test_agency_rows_rank_by_excess_and_need_enough_requests(self):
         names = ["", "A", "B", "C"]
         idx = np.array([1, 1, 2, 2, 3, 0])

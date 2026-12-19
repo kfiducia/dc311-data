@@ -62,7 +62,7 @@ WINDOWS = (7, 14, 30)           # days after close that count as "soon after"
 HEADLINE_WINDOW = 14
 PLACEBO_OFFSET = 365            # days after close for the "would happen anyway" check
 PLACEHOLDER_MAX_PER_YEAR = 1000  # same rule as smd.py
-MIN_AGENCY_N = 5_000       # an agency needs this many closed problem reports to be listed
+MIN_AGENCY_N = 5_000           # an agency needs this many closed problem reports to be listed
 MIN_SERVICE_N = 10_000          # closed requests a service needs to get its own row
 COORD_DECIMALS = 5
 BIG = 1 << 21                   # day-number space per group in the sorted key
@@ -168,11 +168,23 @@ def _counts(mask_n, mask_r, mask_p, idx, size):
     return n, r, p
 
 
+AGENCY_FIXES = {"Admistration": "Administration"}    # DC's data spells one agency two ways
+
+
+def clean_agency(name):
+    """Agency text with whitespace collapsed and known misspellings fixed, so one
+    agency is one row."""
+    name = " ".join((name or "").split())
+    for bad, good in AGENCY_FIXES.items():
+        name = name.replace(bad, good)
+    return name
+
+
 def agency_rows(names, idx, use, real, plac, min_n=MIN_AGENCY_N):
     """Per receiving-agency (n, real, placebo) over the fix-type requests `use`, for
     agencies with at least min_n of them, most re-filed first. The agency is the one
     the request was routed to, not necessarily the one that closed it."""
-    if names is None or idx is None or not len(idx):
+    if names is None or idx is None or not len(idx) or min_n < 1:
         return []
     n, r, p = _counts(use, real & use, plac & use, idx, len(names))
     keep = [i for i in range(len(names)) if names[i] and n[i] >= min_n]
@@ -302,7 +314,7 @@ def load_rows(files, today=None):
             name = (r.get("service") or "").strip() or c
             ci = code_ix.setdefault(c, len(code_ix))
             li = label_ix.setdefault(name, len(label_ix))
-            ai = agency_ix.setdefault((r.get("agency") or "").strip(), len(agency_ix))
+            ai = agency_ix.setdefault(clean_agency(r.get("agency")), len(agency_ix))
             t.append(filed)
             closed = _day((r.get("resolved") or "")[:10], cache) if r.get("resolved") else -1
             if closed > today:      # a close date in the future is bad data: treat as open

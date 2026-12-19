@@ -242,7 +242,7 @@
     <div id="refixmap" role="img" aria-label="Map of Single Member Districts shaded by requests filed again above normal"></div>
     <div class="legend" id="mapLegend" style="margin-top:.6rem"></div>
     <div class="detail" id="areaDetail" hidden aria-live="polite">
-      <h3 id="adName"></h3>
+      <h3><span id="adName"></span> <a href="#" id="adCity" style="font-size:.7rem;font-weight:400;margin-left:.6rem;text-decoration:underline" hidden>back to citywide</a></h3>
       <p class="sub2" id="adSub"></p>
       <h4>By year filed</h4>
       <div class="chart-box" style="height:200px"><canvas id="adYears" role="img" aria-label="Filed again above normal per 100 closed, by year, for the selected area and the city"></canvas></div>
@@ -427,7 +427,7 @@ function renderSpeed() {
   $('speedNote').textContent = t;
 }
 
-const agName = s => s.replace(/^[A-Za-z0-9&]{2,6}-\s*/, '').trim() || s;
+const agName = s => { const t = s.replace(/^[A-Za-z0-9&]{2,6}-\s*/, '').trim(); return t && !/^\d+$/.test(t) ? t : s; };
 function renderAgency() {
   const ag = cur().by_agency;
   if (!ag || !ag.length) { $('agencyCard').hidden = true; return; }
@@ -492,12 +492,12 @@ function renderAreaList() {
     const p = Math.max(100 * x.p / x.n, 0), e = Math.max(x.ex, 0);
     const where = [areaAnc(x.a), areaWard(x.a)].filter(Boolean).join(' · ');
     const tip = `${esc(x.a.name)}: ${fmt1(100 * x.r / x.n)} of 100 filed again within ${days()} days; ${fmt1(p)} expected anyway (${fmtN(x.n)} closed requests)`;
-    return `<div class="row${cls}${x.i === selArea ? ' sel' : ''}" data-i="${x.i}" tabindex="0" role="button" title="${tip}"><div class="nm">${esc(x.a.name)}<small>${esc(where)}${where ? ' · ' : ''}${fmtN(x.n)} closed</small></div>` +
+    return `<div class="row${cls}${x.i === selArea ? ' sel' : ''}" ${ROWS_CLICKABLE()} aria-pressed="${x.i === selArea}" data-i="${x.i}" title="${tip}"><div class="nm">${esc(x.a.name)}<small>${esc(where)}${where ? ' · ' : ''}${fmtN(x.n)} closed</small></div>` +
       `<div class="track" role="img" aria-label="${tip}"><div class="p" style="width:${p / max * 100}%"></div><div class="e" style="width:${e / max * 100}%"></div></div>` +
       `<div class="v">+${fmt1(x.ex)}<small>±${fmt1(x.moe)}</small></div></div>`;
   };
   $('areaRows').innerHTML = ok.map(x => bar(x, '')).join('') +
-    thin.map(x => `<div class="row thin${x.i === selArea ? ' sel' : ''}" data-i="${x.i}" tabindex="0" role="button"><div class="nm">${esc(x.a.name)}<small>${fmtN(x.n)} closed</small></div><div></div><div class="v">too few</div></div>`).join('');
+    thin.map(x => `<div class="row thin${x.i === selArea ? ' sel' : ''}" ${ROWS_CLICKABLE()} aria-pressed="${x.i === selArea}" data-i="${x.i}"><div class="nm">${esc(x.a.name)}<small>${fmtN(x.n)} closed</small></div><div></div><div class="v">too few</div></div>`).join('');
 
   // the note is computed: say only what the numbers show
   const wards = areaRowsFor('ward').filter(x => x.n >= min), smds = areaRowsFor('smd').filter(x => x.n >= min);
@@ -552,6 +552,7 @@ function renderAreaDetail() {
   const where = [areaAnc(a), areaWard(a)].filter(Boolean).join(' · ');
   $('areaDetail').hidden = false;
   $('adName').textContent = a.level === 'city' ? 'Citywide' : a.name;
+  $('adCity').hidden = selArea === 0;
   const small = st.n < AREAS.min_area_n;
   $('adSub').textContent = (where ? where + ' · ' : '') + `${fmtN(st.n)} closed requests, all problem-report services` +
     (small ? '. Too few closed requests to say much.' : `: +${fmt1(st.ex)} ±${fmt1(st.moe)} per 100` +
@@ -578,7 +579,7 @@ function renderAreaDetail() {
       plugins: { legend: { labels: { color: ink, font, boxWidth: 12 } },
                  tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y == null ? 'too few' : fmt1(c.parsed.y)}` } } } } });
 
-  const rowsHtml = (items, n) => {
+  const rowsHtml = items => {
     const vals = items.map(b => b.v), max = Math.max(...vals, 1);
     return items.map(b => `<div class="row"><div class="nm">${esc(b.label)}${b.n != null ? `<small>${fmtN(b.n)} closed</small>` : ''}</div>` +
       `<div class="track" role="img" aria-label="${esc(b.label)}: ${fmt1(b.v)} per 100"><div class="e" style="width:${b.v / max * 100}%"></div></div>` +
@@ -593,10 +594,13 @@ function renderAreaDetail() {
     (small ? '' : `Single years and single speed buckets are small counts in an area: treat differences under a point or two as noise.`);
 }
 
-function selectArea(i) {
-  if (i == null || i < 0) return;
+const ROWS_CLICKABLE = () => AREAS && AREAS.detail ? 'tabindex="0" role="button"' : '';
+
+function selectArea(i, keepFocus) {
+  if (i == null || i < 0 || !AREAS.detail) return;
   selArea = i;
   renderAreaList(); renderAreaDetail();
+  if (keepFocus) { const r = $('areaRows').querySelector(`[data-i="${i}"]`); if (r) r.focus({ preventScroll: true }); }
 }
 
 function renderAreas() {
@@ -611,9 +615,10 @@ function initAreas() {
   renderAreaList();
   $('areaCard').hidden = false;
   ['aLvl', 'aSvc'].forEach(id => $(id).addEventListener('change', renderAreas));
-  const pick = e => { const r = e.target.closest('[data-i]'); if (r) { selectArea(+r.dataset.i); $('areaDetail').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
-  $('areaRows').addEventListener('click', pick);
-  $('areaRows').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e); } });
+  const pick = (e, kb) => { const r = e.target.closest('[data-i]'); if (r) { selectArea(+r.dataset.i, kb); if (!kb) $('areaDetail').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
+  $('areaRows').addEventListener('click', e => pick(e, false));
+  $('areaRows').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e, true); } });
+  $('adCity').addEventListener('click', e => { e.preventDefault(); selectArea(0, false); });
   renderAreaDetail();
   if (typeof L === 'undefined') { noMap('The map could not be loaded; the ranked list below still works.'); return; }
   try {
@@ -627,7 +632,7 @@ function initAreas() {
       style: () => ({ weight: 1, color: '#ffffff', fillOpacity: .85, fillColor: '#e9e5d8' }),
       onEachFeature: (f, layer) => {
         byId[f.properties.id] = layer;
-        layer.on('click', () => selectArea(AREAS.areas.findIndex(a => a.name === 'SMD ' + f.properties.id)));
+        layer.on('click', () => selectArea(AREAS.areas.findIndex(a => a.level === 'smd' && a.name === 'SMD ' + f.properties.id)));
       },
     }).addTo(amap);
     setTimeout(() => { amap.invalidateSize(); try { amap.fitBounds(gl.getBounds(), { padding: [8, 8] }); } catch (e) {} }, 0);
