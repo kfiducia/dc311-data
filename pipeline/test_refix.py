@@ -229,6 +229,22 @@ class LoadAndSummarizeTest(unittest.TestCase):
         self.assertEqual(by["4-7 days"]["r"], 1)                       # A took 4 days to close
         self.assertEqual(by["Same day"]["n"], 1)                       # B
 
+    def test_clean_agency_merges_spelling_variants(self):
+        self.assertEqual(R.clean_agency("SWMA- Solid Waste Management  Admistration "),
+                         R.clean_agency("SWMA- Solid Waste Management Administration"))
+        self.assertEqual(R.clean_agency(None), "")
+
+    def test_agency_rows_rank_by_excess_and_need_enough_requests(self):
+        names = ["", "A", "B", "C"]
+        idx = np.array([1, 1, 2, 2, 3, 0])
+        use = np.array([True] * 6)
+        real = np.array([True, True, True, False, False, True])
+        plac = np.array([False, False, False, False, False, False])
+        rows = R.agency_rows(names, idx, use, real, plac, min_n=2)
+        self.assertEqual([r["name"] for r in rows], ["A", "B"])      # C too small, blank name dropped
+        self.assertEqual([(r["n"], r["r"], r["p"]) for r in rows], [(2, 2, 0), (2, 1, 0)])
+        self.assertEqual(R.agency_rows(None, None, use, real, plac), [])
+
     def test_build_has_every_window(self):
         write_year(self.tmp / "_all_2020.csv",
                    [["2020-01-01", "2020-01-05", "38.9", "-77.0", "", "S1", "Pothole", ""]])

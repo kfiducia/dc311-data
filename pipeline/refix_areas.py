@@ -22,6 +22,9 @@ like agg/refix.json):
   areas    [{id, name, level, ward, anc?, wards?}] in area_tree order: city, wards, ANCs, SMDs
   services [label, ...]            slots 1..K (slot 0 = all problem-report services)
   v        {window: [[n, real, placebo] * (K + 1) per area, flattened]}
+  detail   {window: one row per area, problem-report services only: [n, real, placebo]
+            per filing year (detail_years), then per speed bucket (detail_speed), then
+            [real, placebo] per timing band (detail_timing)}
 
 Run:  python pipeline/refix_areas.py     (after fetch.py; needs shapely)
 """
@@ -37,6 +40,7 @@ import smd as S
 
 OUT = R.ROOT / "agg" / "refix_areas.json"
 TOP_SERVICES = 8
+TIMING_BANDS = [(1, 2), (3, 7), (8, 14), (15, 30)]   # days after closing the first re-file landed
 MIN_AREA_N = 200        # the page greys out an area with fewer closed requests than this
 
 
@@ -78,6 +82,40 @@ def area_cube(levels, fix_mask, label_idx, slot_labels, eligible, real, placebo)
             out[base:base + size, 3 * j] = n
             out[base:base + size, 3 * j + 1] = r
             out[base:base + size, 3 * j + 2] = p
+    return out
+
+
+def band_of(gap):
+    """Index into TIMING_BANDS of a first-re-file gap in days, -1 outside every band."""
+    out = np.full(len(gap), -1, dtype=np.int64)
+    for k, (lo, hi) in enumerate(TIMING_BANDS):
+        out[(gap >= lo) & (gap <= hi)] = k
+    return out
+
+
+def detail_cube(levels, use, year_ix, ny, speed_ix, elig, real, plac, band_r, band_p):
+    """Per-area detail for the fix-type requests `use`, one window, as an int array
+    (n_areas, 3 * ny + 3 * n_speed + 2 * n_bands), laid out as
+      years   [n, real, placebo] per filing year
+      speed   [n, real, placebo] per SPEED_BUCKETS bucket
+      timing  [real, placebo] per TIMING_BANDS band (first re-file's day after closing)
+    Timing counts first re-files, so its real column sums to the area's real count
+    for the window and its placebo column to the placebo count."""
+    nsp, nb = len(R.SPEED_BUCKETS), len(TIMING_BANDS)
+    n_areas = sum(size for _, _, size in levels)
+    out = np.zeros((n_areas, 3 * ny + 3 * nsp + 2 * nb), dtype=np.int64)
+    for base, idx, size in levels:
+        for off, key, nk in ((0, year_ix, ny), (3 * ny, speed_ix, nsp)):
+            m = use & (idx >= 0)
+            kx = idx[m] * nk + key[m]
+            for j, flag in enumerate((elig, real, plac)):
+                c = np.bincount(kx[flag[m]], minlength=size * nk).reshape(size, nk)
+                out[base:base + size, off + j:off + 3 * nk:3] = c
+        t0 = 3 * ny + 3 * nsp
+        for j, (flag, band) in enumerate(((real, band_r), (plac, band_p))):
+            m = use & (idx >= 0) & flag & (band >= 0)
+            c = np.bincount(idx[m] * nb + band[m], minlength=size * nb).reshape(size, nb)
+            out[base:base + size, t0 + j:t0 + 2 * nb:2] = c
     return out
 
 
@@ -123,17 +161,32 @@ def build(rows, smd_ids, tree, anc_of, windows=R.WINDOWS):
     fix_mask = fix_label[label_idx]
     gid = R.group_ids(rows["lat5"], rows["lon5"], rows["code"])
 
+    # detail inputs: filing year, speed bucket, and the day the first re-file landed
+    year = rows["year"]
+    y0 = int(year.min()) if len(year) else R.START_YEAR
+    ny = int(year.max()) - y0 + 1 if len(year) else 1
+    year_ix = (year - y0).astype(np.int64)
+    close = np.maximum(rows["rt"], rows["t"])
+    top = max(hi for hi, _ in R.SPEED_BUCKETS if hi is not None) + 1
+    sp = np.array([R.speed_bucket(d) for d in range(0, top + 1)])
+    speed_ix = sp[np.minimum(np.maximum(close - rows["t"], 0), top)].astype(np.int64)
+    band_r = band_of(R.first_gap(gid, rows["t"], close))
+    band_p = band_of(R.first_gap(gid, rows["t"], close + R.PLACEBO_OFFSET))
+
     # The service slots are ranked once, on the headline window, so every window
     # shares them; the headline window is therefore computed first.
     order = sorted(windows, key=lambda w: w != R.HEADLINE_WINDOW)
-    out, closed_through, slot_labels = {}, {}, []
+    out, detail, closed_through, slot_labels = {}, {}, {}, []
     for w in order:
         elig, real, plac = R.refile_flags(gid, rows["t"], rows["rt"], w, rows["data_through"])
         if w == order[0]:
             slot_labels = top_services(labels, label_idx, fix_mask, elig)
         out[str(w)] = area_cube(levels, fix_mask, label_idx, slot_labels, elig, real, plac).tolist()
+        detail[str(w)] = detail_cube(levels, fix_mask, year_ix, ny, speed_ix, elig, real, plac,
+                                     band_r, band_p).tolist()
         closed_through[str(w)] = date.fromordinal(rows["data_through"] - R.PLACEBO_OFFSET - w).isoformat()
     out = {str(w): out[str(w)] for w in windows}
+    detail = {str(w): detail[str(w)] for w in windows}
 
     return {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
@@ -146,6 +199,10 @@ def build(rows, smd_ids, tree, anc_of, windows=R.WINDOWS):
         "services": [labels[i] for i in slot_labels],
         "areas": areas,
         "v": out,
+        "detail_years": list(range(y0, y0 + ny)),
+        "detail_speed": [name for _, name in R.SPEED_BUCKETS],
+        "detail_timing": [f"{lo}-{hi}" for lo, hi in TIMING_BANDS],
+        "detail": detail,
     }
 
 

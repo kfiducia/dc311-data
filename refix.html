@@ -163,6 +163,13 @@
   .row .v small { display: block; font-weight: 400; font-size: .6rem; color: var(--muted); }
   .row.thin { opacity: .55; }
   .row.thin .v { color: var(--muted); font-weight: 400; font-size: .62rem; }
+  .row[data-i] { cursor: pointer; }
+  .row[data-i]:hover .nm, .row[data-i]:focus-visible .nm { text-decoration: underline; }
+  .row.sel { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .detail { border: 1px solid var(--line); padding: .8rem 1rem 1rem; margin-top: .9rem; }
+  .detail h3 { margin: 0 0 .2rem; font-size: 1rem; }
+  .detail h4 { margin: 1rem 0 .3rem; font-size: .78rem; color: var(--ink-2); }
+  .detail .sub2 { font-size: .72rem; color: var(--muted); margin: 0 0 .4rem; }
   .err { margin-top: 1.5rem; padding: 1rem 1.2rem; border: 1px solid var(--accent); color: var(--ink); font-size: .78rem; }
   .foot { margin: 2.5rem 0 3rem; padding-top: 1rem; border-top: 1px solid var(--line);
     font-size: .68rem; color: var(--muted); line-height: 1.65; max-width: 92ch; }
@@ -234,6 +241,17 @@
     </div>
     <div id="refixmap" role="img" aria-label="Map of Single Member Districts shaded by requests filed again above normal"></div>
     <div class="legend" id="mapLegend" style="margin-top:.6rem"></div>
+    <div class="detail" id="areaDetail" hidden aria-live="polite">
+      <h3><span id="adName"></span> <a href="#" id="adCity" style="font-size:.7rem;font-weight:400;margin-left:.6rem;text-decoration:underline" hidden>back to citywide</a></h3>
+      <p class="sub2" id="adSub"></p>
+      <h4>By year filed</h4>
+      <div class="chart-box" style="height:200px"><canvas id="adYears" role="img" aria-label="Filed again above normal per 100 closed, by year, for the selected area and the city"></canvas></div>
+      <h4>When the first one came back</h4>
+      <div class="rows" id="adTiming"></div>
+      <h4>How fast it was closed</h4>
+      <div class="rows" id="adSpeed"></div>
+      <p class="note" id="adNote"></p>
+    </div>
     <div class="scroll"><div class="rows" id="areaRows"></div></div>
     <p class="note" id="areaNote"></p>
   </section>
@@ -250,6 +268,13 @@
     <p>For problem-report services: filed again above normal, per 100 closed, by how long the request took to close.</p>
     <div class="rows" id="speedRows"></div>
     <p class="note" id="speedNote"></p>
+  </section>
+
+  <section class="card" id="agencyCard" hidden>
+    <h2>Which agency it was routed to</h2>
+    <p>For problem-report services: filed again above normal, per 100 closed, by the agency the request was assigned to.</p>
+    <div class="rows" id="agencyRows"></div>
+    <p class="note" id="agencyNote"></p>
   </section>
 
   <section class="card" id="limitsCard" hidden>
@@ -402,6 +427,27 @@ function renderSpeed() {
   $('speedNote').textContent = t;
 }
 
+const agName = s => { const t = s.replace(/^[A-Za-z0-9&]{2,6}-\s*/, '').trim(); return t && !/^\d+$/.test(t) ? t : s; };
+function renderAgency() {
+  const ag = cur().by_agency;
+  if (!ag || !ag.length) { $('agencyCard').hidden = true; return; }
+  $('agencyCard').hidden = false;
+  const ex = a => Math.max(pct(a.r - a.p, a.n), 0);
+  const rows = ag.slice().sort((a, b) => ex(b) - ex(a));
+  const max = Math.max(...rows.map(ex), 1);
+  $('agencyRows').innerHTML = rows.map(a => {
+    const tip = `${esc(agName(a.name))}: ${fmt1(ex(a))} per 100 filed again above normal (${fmtN(a.n)} closed requests)`;
+    return `<div class="row" title="${tip}"><div class="nm">${esc(agName(a.name))}<small>${fmtN(a.n)} closed</small></div>` +
+      `<div class="track" role="img" aria-label="${tip}"><div class="e" style="width:${ex(a) / max * 100}%"></div></div>` +
+      `<div class="v">+${fmt1(ex(a))}</div></div>`;
+  }).join('');
+  const top = rows[0], low = rows[rows.length - 1];
+  $('agencyNote').textContent = `${agName(top.name)} is highest (+${fmt1(ex(top))})` +
+    (rows.length > 1 ? ` and ${agName(low.name)} lowest (+${fmt1(ex(low))})` : '') +
+    `. Agencies with at least ${fmtN(DOC.min_agency_n || 5000)} closed requests. This is the agency the request was assigned to, not necessarily the one that closed it, ` +
+    `and agencies handle different kinds of work, so a high number is a place to ask about closing practice, not a ranking of who does the job well. It cannot show which closes were handoffs.`;
+}
+
 function renderLimits() {
   const f = cur().fix, sg = signals();
   const early = sg.day && sg.day.total > 0 && (sg.day.day1Peak || sg.day.first2 >= 25);
@@ -420,7 +466,7 @@ function renderLimits() {
 
 
 // ---- Where it happens: Ward / ANC / SMD ----
-let AREAS = null, GEO = null, amap = null, byId = {};
+let AREAS = null, GEO = null, amap = null, byId = {}, selArea = 0, adChart = null;
 const RAMP = ['#f4cf92', '#eaa85f', '#d97e3f', '#b4531e', '#7a2e12'];
 const LVL_NAME = { ward: 'wards', anc: 'ANCs', smd: 'SMDs' };
 
@@ -446,12 +492,12 @@ function renderAreaList() {
     const p = Math.max(100 * x.p / x.n, 0), e = Math.max(x.ex, 0);
     const where = [areaAnc(x.a), areaWard(x.a)].filter(Boolean).join(' · ');
     const tip = `${esc(x.a.name)}: ${fmt1(100 * x.r / x.n)} of 100 filed again within ${days()} days; ${fmt1(p)} expected anyway (${fmtN(x.n)} closed requests)`;
-    return `<div class="row${cls}" title="${tip}"><div class="nm">${esc(x.a.name)}<small>${esc(where)}${where ? ' · ' : ''}${fmtN(x.n)} closed</small></div>` +
+    return `<div class="row${cls}${x.i === selArea ? ' sel' : ''}" ${ROWS_CLICKABLE()} aria-pressed="${x.i === selArea}" data-i="${x.i}" title="${tip}"><div class="nm">${esc(x.a.name)}<small>${esc(where)}${where ? ' · ' : ''}${fmtN(x.n)} closed</small></div>` +
       `<div class="track" role="img" aria-label="${tip}"><div class="p" style="width:${p / max * 100}%"></div><div class="e" style="width:${e / max * 100}%"></div></div>` +
       `<div class="v">+${fmt1(x.ex)}<small>±${fmt1(x.moe)}</small></div></div>`;
   };
   $('areaRows').innerHTML = ok.map(x => bar(x, '')).join('') +
-    thin.map(x => `<div class="row thin"><div class="nm">${esc(x.a.name)}<small>${fmtN(x.n)} closed</small></div><div></div><div class="v">too few</div></div>`).join('');
+    thin.map(x => `<div class="row thin${x.i === selArea ? ' sel' : ''}" ${ROWS_CLICKABLE()} aria-pressed="${x.i === selArea}" data-i="${x.i}"><div class="nm">${esc(x.a.name)}<small>${fmtN(x.n)} closed</small></div><div></div><div class="v">too few</div></div>`).join('');
 
   // the note is computed: say only what the numbers show
   const wards = areaRowsFor('ward').filter(x => x.n >= min), smds = areaRowsFor('smd').filter(x => x.n >= min);
@@ -492,9 +538,74 @@ function renderAreaMap() {
     ` · grey: under ${fmtN(min)} closed requests · above-normal filed again within ${days()} days`;
 }
 
+function decodeDetail(i, w) {
+  const ny = AREAS.detail_years.length, ns = AREAS.detail_speed.length, nb = AREAS.detail_timing.length;
+  const r = AREAS.detail[w][i], t0 = 3 * ny + 3 * ns, trip = (o, label) => ({ label, n: r[o], r: r[o + 1], p: r[o + 2] });
+  return { years: AREAS.detail_years.map((y, k) => trip(3 * k, y)),
+           speed: AREAS.detail_speed.map((l, k) => trip(3 * ny + 3 * k, l)),
+           timing: AREAS.detail_timing.map((l, k) => ({ label: l, r: r[t0 + 2 * k], p: r[t0 + 2 * k + 1] })) };
+}
+
+function renderAreaDetail() {
+  if (!AREAS || !AREAS.detail) { $('areaDetail').hidden = true; return; }
+  const w = areaWin(), wd = +w, a = AREAS.areas[selArea], st = areaStats(selArea, w, 0), city = areaStats(0, w, 0);
+  const where = [areaAnc(a), areaWard(a)].filter(Boolean).join(' · ');
+  $('areaDetail').hidden = false;
+  $('adName').textContent = a.level === 'city' ? 'Citywide' : a.name;
+  $('adCity').hidden = selArea === 0;
+  const small = st.n < AREAS.min_area_n;
+  $('adSub').textContent = (where ? where + ' · ' : '') + `${fmtN(st.n)} closed requests, all problem-report services` +
+    (small ? '. Too few closed requests to say much.' : `: +${fmt1(st.ex)} ±${fmt1(st.moe)} per 100` +
+      (a.level === 'city' ? '' : ` against +${fmt1(city.ex)} citywide`));
+  const d = decodeDetail(selArea, w), dc = selArea === 0 ? d : decodeDetail(0, w);
+  const ex = (b, n) => Math.max(n ? 100 * (b.r - b.p) / n : 0, 0);
+
+  // by filing year: the area against the city; thin years are noise
+  const css = getComputedStyle(document.documentElement);
+  const accent = css.getPropertyValue('--accent').trim(), ink = css.getPropertyValue('--ink-2').trim(),
+        line = css.getPropertyValue('--line').trim(), muted = css.getPropertyValue('--muted').trim();
+  const years = d.years.filter(y => dc.years.find(c => c.label === y.label).n >= 200);
+  const font = { family: 'JetBrains Mono', size: 11 };
+  const ds = [{ label: 'Citywide', data: years.map(y => ex(dc.years.find(c => c.label === y.label), dc.years.find(c => c.label === y.label).n)),
+                borderColor: muted, backgroundColor: muted, borderDash: [4, 3], pointRadius: 0, borderWidth: 1.5, tension: .25 }];
+  if (selArea !== 0) ds.unshift({ label: a.name, data: years.map(y => y.n >= 30 ? ex(y, y.n) : null), borderColor: accent,
+                                   backgroundColor: accent, pointRadius: 3, borderWidth: 2, tension: .25, spanGaps: false });
+  if (adChart) adChart.destroy();
+  adChart = new Chart($('adYears'), { type: 'line', data: { labels: years.map(y => y.label), datasets: ds },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      scales: { x: { ticks: { color: ink, font }, grid: { color: line } },
+                y: { beginAtZero: true, ticks: { color: ink, font }, grid: { color: line },
+                     title: { display: true, text: 'per 100 closed', color: ink, font } } },
+      plugins: { legend: { labels: { color: ink, font, boxWidth: 12 } },
+                 tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y == null ? 'too few' : fmt1(c.parsed.y)}` } } } } });
+
+  const rowsHtml = items => {
+    const vals = items.map(b => b.v), max = Math.max(...vals, 1);
+    return items.map(b => `<div class="row"><div class="nm">${esc(b.label)}${b.n != null ? `<small>${fmtN(b.n)} closed</small>` : ''}</div>` +
+      `<div class="track" role="img" aria-label="${esc(b.label)}: ${fmt1(b.v)} per 100"><div class="e" style="width:${b.v / max * 100}%"></div></div>` +
+      `<div class="v">+${fmt1(b.v)}</div></div>`).join('');
+  };
+  const bands = d.timing.map((b, k) => ({ label: 'Days ' + AREAS.detail_timing[k], lo: +AREAS.detail_timing[k].split('-')[0], v: ex(b, st.n) }))
+    .filter(b => b.lo <= wd);
+  $('adTiming').innerHTML = rowsHtml(bands);
+  $('adSpeed').innerHTML = rowsHtml(d.speed.filter(b => b.n >= 100).map(b => ({ label: b.label, n: b.n, v: ex(b, b.n) })));
+  $('adNote').textContent = `Per 100 closed requests in this area, for filings with a full year of comparison. ` +
+    `The by-service filter above does not change this detail. ` +
+    (small ? '' : `Single years and single speed buckets are small counts in an area: treat differences under a point or two as noise.`);
+}
+
+const ROWS_CLICKABLE = () => AREAS && AREAS.detail ? 'tabindex="0" role="button"' : '';
+
+function selectArea(i, keepFocus) {
+  if (i == null || i < 0 || !AREAS.detail) return;
+  selArea = i;
+  renderAreaList(); renderAreaDetail();
+  if (keepFocus) { const r = $('areaRows').querySelector(`[data-i="${i}"]`); if (r) r.focus({ preventScroll: true }); }
+}
+
 function renderAreas() {
   if (!AREAS) return;
-  renderAreaList(); renderAreaMap();
+  renderAreaList(); renderAreaMap(); renderAreaDetail();
 }
 
 function initAreas() {
@@ -504,6 +615,11 @@ function initAreas() {
   renderAreaList();
   $('areaCard').hidden = false;
   ['aLvl', 'aSvc'].forEach(id => $(id).addEventListener('change', renderAreas));
+  const pick = (e, kb) => { const r = e.target.closest('[data-i]'); if (r) { selectArea(+r.dataset.i, kb); if (!kb) $('areaDetail').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
+  $('areaRows').addEventListener('click', e => pick(e, false));
+  $('areaRows').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e, true); } });
+  $('adCity').addEventListener('click', e => { e.preventDefault(); selectArea(0, false); });
+  renderAreaDetail();
   if (typeof L === 'undefined') { noMap('The map could not be loaded; the ranked list below still works.'); return; }
   try {
     amap = L.map('refixmap', { scrollWheelZoom: false }).setView([38.905, -76.99], 11);
@@ -514,7 +630,10 @@ function initAreas() {
     GEO = g;
     const gl = L.geoJSON(g, {
       style: () => ({ weight: 1, color: '#ffffff', fillOpacity: .85, fillColor: '#e9e5d8' }),
-      onEachFeature: (f, layer) => { byId[f.properties.id] = layer; },
+      onEachFeature: (f, layer) => {
+        byId[f.properties.id] = layer;
+        layer.on('click', () => selectArea(AREAS.areas.findIndex(a => a.level === 'smd' && a.name === 'SMD ' + f.properties.id)));
+      },
     }).addTo(amap);
     setTimeout(() => { amap.invalidateSize(); try { amap.fitBounds(gl.getBounds(), { padding: [8, 8] }); } catch (e) {} }, 0);
     renderAreaMap();
@@ -572,7 +691,7 @@ function fillSelects() {
 }
 
 function renderAll() {
-  renderHero(); renderRows(); renderAreas(); renderDay(); renderSpeed(); renderLimits();
+  renderHero(); renderRows(); renderAreas(); renderDay(); renderSpeed(); renderAgency(); renderLimits();
   if (!cur().services.find(s => s.name === $('svc').value) && $('svc').value !== '__fix') $('svc').value = '__fix';
   renderTrend();
 }
@@ -588,7 +707,7 @@ fetch('agg/refix.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new 
   $('win').addEventListener('change', renderAll);
   $('rec').addEventListener('change', renderRows);
   $('svc').addEventListener('change', renderTrend);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderTrend(); renderDay(); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderTrend(); renderDay(); renderAreaDetail(); });
 }).catch(() => {
   $('prov').textContent = '';
   const e = $('err');
