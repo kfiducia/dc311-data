@@ -324,6 +324,14 @@ def check_refix(require, warns):
                 f"refix: {w}d by_day does not add up to the re-file count")
         require(sum(bd.get("placebo") or []) == p,
                 f"refix: {w}d by_day placebo does not add up to the baseline count")
+        ag = b.get("by_agency")
+        if ag is not None:
+            require(isinstance(ag, list) and all(0 <= a.get("r", -1) <= a.get("n", 0) and 0 <= a.get("p", -1) <= a.get("n", 0)
+                                                 for a in ag)
+                    and sum(a.get("n", 0) for a in ag) <= (b.get("fix") or {}).get("n", 0),
+                    f"refix: {w}d by_agency is out of range or larger than the fix-type cohort")
+            if not ag:
+                warns.append(f"refix: {w}d by_agency is empty")
         sp = b.get("by_speed") or []
         require(len(sp) >= 5 and sum(x.get("n", 0) for x in sp) == n
                 and sum(x.get("r", 0) for x in sp) == r and sum(x.get("p", 0) for x in sp) == p,
@@ -375,6 +383,26 @@ def check_refix_areas(require, warns):
                 tot = [sum(rows[i][3 * slot + c] for i in by.get(lvl, [])) for c in range(3)]
                 require(tot == city[3 * slot:3 * slot + 3],
                         f"refix_areas: {w}d {lvl} rows do not add up to the city (slot {slot})")
+        # per-area detail: same shape, each cut sums to the area's slot-0 counts, levels sum to the city
+        ny, ns, nb = len(doc.get("detail_years") or []), len(doc.get("detail_speed") or []), len(doc.get("detail_timing") or [])
+        det = (doc.get("detail") or {}).get(str(w))
+        width = 3 * ny + 3 * ns + 2 * nb
+        if not (ny and ns and nb and isinstance(det, list) and len(det) == len(areas)
+                and all(len(r) == width for r in det)):
+            require(False, f"refix_areas: {w}d detail is not one row per area of width {width}")
+            continue
+        bad = 0
+        for i, r in enumerate(det):
+            n, re_, pl = rows[i][0], rows[i][1], rows[i][2]
+            ys = [sum(r[3 * y + c] for y in range(ny)) for c in range(3)]
+            sp = [sum(r[3 * ny + 3 * y + c] for y in range(ns)) for c in range(3)]
+            tm = [sum(r[3 * ny + 3 * ns + 2 * y + c] for y in range(nb)) for c in range(2)]
+            if ys != [n, re_, pl] or sp != [n, re_, pl] or tm != [re_, pl]:
+                bad += 1
+        require(bad == 0, f"refix_areas: {w}d detail of {bad} areas does not match their counts")
+        for lvl in ("ward", "anc", "smd"):
+            tot = [sum(det[i][c] for i in by.get(lvl, [])) for c in range(width)]
+            require(tot == det[0], f"refix_areas: {w}d {lvl} detail does not add up to the city")
     # the citywide build and this one count the same requests, bar the few that place nowhere
     main_doc, _ = _load("agg/refix.json")
     if isinstance(main_doc, dict):

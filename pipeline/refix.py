@@ -62,6 +62,7 @@ WINDOWS = (7, 14, 30)           # days after close that count as "soon after"
 HEADLINE_WINDOW = 14
 PLACEBO_OFFSET = 365            # days after close for the "would happen anyway" check
 PLACEHOLDER_MAX_PER_YEAR = 1000  # same rule as smd.py
+MIN_AGENCY_N = 5_000       # an agency needs this many closed problem reports to be listed
 MIN_SERVICE_N = 10_000          # closed requests a service needs to get its own row
 COORD_DECIMALS = 5
 BIG = 1 << 21                   # day-number space per group in the sorted key
@@ -167,6 +168,18 @@ def _counts(mask_n, mask_r, mask_p, idx, size):
     return n, r, p
 
 
+def agency_rows(names, idx, use, real, plac, min_n=MIN_AGENCY_N):
+    """Per receiving-agency (n, real, placebo) over the fix-type requests `use`, for
+    agencies with at least min_n of them, most re-filed first. The agency is the one
+    the request was routed to, not necessarily the one that closed it."""
+    if names is None or idx is None or not len(idx):
+        return []
+    n, r, p = _counts(use, real & use, plac & use, idx, len(names))
+    keep = [i for i in range(len(names)) if names[i] and n[i] >= min_n]
+    keep.sort(key=lambda i: -(int(r[i]) - int(p[i])) / int(n[i]))
+    return [{"name": names[i], "n": int(n[i]), "r": int(r[i]), "p": int(p[i])} for i in keep]
+
+
 def summarize(rows, window, min_service_n=MIN_SERVICE_N, offset=PLACEBO_OFFSET):
     """One window's numbers: the fix-type and recurring cohorts, and one row per
     service, each with per-filing-year (n, real, placebo) counts. `rows` is the
@@ -226,11 +239,12 @@ def summarize(rows, window, min_service_n=MIN_SERVICE_N, offset=PLACEBO_OFFSET):
         m = use & (bucket == i)
         by_speed.append({"label": name, "n": int(m.sum()),
                          "r": int((m & real).sum()), "p": int((m & plac).sum())})
+    by_agency = agency_rows(rows.get("agencies"), rows.get("agency"), use, real, plac)
     # the newest closing day whose placebo window is complete
     closed_through = date.fromordinal(rows["data_through"] - offset - window).isoformat()
     return {"closed_through": closed_through, "fix": cohort(fix),
             "recurring": cohort(rec), "services": services,
-            "by_day": by_day, "by_speed": by_speed}
+            "by_day": by_day, "by_speed": by_speed, "by_agency": by_agency}
 
 
 # --------------------------------------------------------------------------
@@ -254,8 +268,8 @@ def load_rows(files, today=None):
     make the newest requests look like they were never re-filed."""
     today = (today or datetime.now(timezone.utc).date()).toordinal()
     cache, code_ix = {}, {}
-    label_ix = {}
-    t, rt, lat5, lon5, code, label, year, ward = [], [], [], [], [], [], [], []
+    label_ix, agency_ix = {}, {}
+    t, rt, lat5, lon5, code, label, year, ward, agency = [], [], [], [], [], [], [], [], []
     skipped = Counter()
     scale = 10 ** COORD_DECIMALS
 
@@ -288,6 +302,7 @@ def load_rows(files, today=None):
             name = (r.get("service") or "").strip() or c
             ci = code_ix.setdefault(c, len(code_ix))
             li = label_ix.setdefault(name, len(label_ix))
+            ai = agency_ix.setdefault((r.get("agency") or "").strip(), len(agency_ix))
             t.append(filed)
             closed = _day((r.get("resolved") or "")[:10], cache) if r.get("resolved") else -1
             if closed > today:      # a close date in the future is bad data: treat as open
@@ -299,13 +314,15 @@ def load_rows(files, today=None):
             label.append(li)
             year.append(int(r["date"][:4]))
             ward.append(r.get("ward") or "")
+            agency.append(ai)
     labels = sorted(label_ix, key=label_ix.__getitem__)
+    agencies = sorted(agency_ix, key=agency_ix.__getitem__)
     arr = lambda x, dt: np.asarray(x, dtype=dt)
     t = arr(t, np.int64)
     return {"t": t, "rt": arr(rt, np.int64), "lat5": arr(lat5, np.int64),
             "lon5": arr(lon5, np.int64), "code": arr(code, np.int64),
             "label": arr(label, np.int64), "year": arr(year, np.int64), "ward": ward,
-            "labels": labels, "data_through": int(t.max()) if len(t) else 0,
+            "agency": arr(agency, np.int64), "agencies": agencies, "labels": labels, "data_through": int(t.max()) if len(t) else 0,
             "skipped": dict(skipped)}
 
 
@@ -331,6 +348,7 @@ def build(rows, windows=WINDOWS):
         "placebo_offset_days": PLACEBO_OFFSET,
         "coord_decimals": COORD_DECIMALS,
         "min_service_n": MIN_SERVICE_N,
+        "min_agency_n": MIN_AGENCY_N,
         "skipped": rows["skipped"],
         "by_window": {str(w): summarize(rows, w) for w in windows},
     }
