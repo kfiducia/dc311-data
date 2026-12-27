@@ -3,11 +3,11 @@
 **Interactive dashboard:** [`dashboard.html`](dashboard.html) — open in a browser
 (self-contained, no server needed). Raw tables: `export_*.csv` (drop into Excel).
 
-Rates generated 2026-06-16; methods refreshed 2026-11-20 (data through 2026-11-18). Two data sources:
+Rates generated 2026-11-26 (data through 2026-11); methods refreshed 2026-11-20 (data through 2026-11-18). Two data sources:
 
 | What | Source | Rows | Exact? |
 |------|--------|------|--------|
-| Submission **rates** (volume over time) | full bulk ArcGIS dataset 2009–2026 | 4,966,653 | exact |
+| Submission **rates** (volume over time) | full bulk ArcGIS dataset 2009–2026 | 5,312,501 | exact |
 | Submission **methods** (`source`/`origin`) | complete 2026 capture of API-served service types (`data/methods.json`) | 242,871 | exact for covered types |
 
 The bulk dataset still has **no** source/origin field. Method figures come from a
@@ -58,13 +58,14 @@ Yearly request volume:
 2011   10,550      2017  311,411      2023  425,213
 2012  260,608      2018  338,793      2024  422,282
 2013  235,024      2019  367,016      2025  440,562
-2014  325,538      2020  305,529      2026  457,347   <- partial (thru mid-Nov)
+2014  325,538      2020  305,529      2026  467,797   <- partial (thru Nov 26)
 ```
 
 - System matured 2012 (jump from ~10k to ~260k once intake was digitized).
 - Steady growth since, apart from the 2020 COVID dip: ~305k (2016) → 425k (2023) →
-  422k (2024, flat) → 441k (2025). 2026 already passed 2025 by mid-November, so it is
-  a **record year**.
+  422k (2024, flat) → 441k (2025). 2026 is a **record year** — year-to-date 467,797
+  (through Nov 26) already beats 2025 (440,562) and the 2023 peak (425,213), with
+  December still to come.
 - 2016+ totals match DC's live per-year layer counts to within 0.05%. An earlier
   version of this table showed a "slight softening 2024–25" (398k / 356k). That was a
   pipeline bug, not a real trend: those two years were frozen at mid-year snapshots
@@ -116,7 +117,8 @@ section "Why the API has gaps".
 - `export_by_year.csv`, `export_by_month.csv` — volume/rates
 - `export_source_counts.csv`, `export_channel_counts.csv`, `export_origin_counts.csv` — methods
 - `export_source_by_service.csv` — method × service crosstab
-- `scripts/aggregate_submissions.py`, `scripts/build_dashboard.py` — regenerate everything
+- `pipeline/refresh_submission.py` — regenerates volume/rates (`agg.json`, `export_by_year.csv`, `export_by_month.csv`)
+- `pipeline/refresh_methods.py` — regenerates method/source data (`data/methods.json`, `export_source_counts.csv`, `export_channel_counts.csv`, `export_origin_counts.csv`)
 
 ## Caveats
 
@@ -126,5 +128,5 @@ section "Why the API has gaps".
   API-served types, not all of 311. See README "Why the API has gaps".
 - Times in the by-hour chart are **UTC** — subtract 4h for EDT before drawing
   push-notification conclusions.
-- 2026 volume is partial. 2025 source/origin now resolves in the live API (checked
+- 2026 volume is partial (through 2026-11-26). 2025 source/origin now resolves in the live API (checked
   2026-11-18), and 2025 has a method breakdown like other years.
